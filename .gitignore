@@ -1,0 +1,21 @@
+# Signing & local config
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+pulso-signing.properties
+local.properties
+
+# Build artifacts & caches
+.gradle/
+.kotlin/
+build/
+app/build/
+*.apk
+*.aab
+
+# IDE & OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
