@@ -14,6 +14,18 @@ Pulso EQ brings studio-grade equalization, tone shaping, multiband compression, 
 
 ---
 
+## Screenshots
+
+| Equalizer | Dynamics | Profiles & AutoEQ | Signal Path |
+| :---: | :---: | :---: | :---: |
+| ![Equalizer](screenshots/01_equalizer_framed.png) | ![Dynamics](screenshots/02_dynamics_framed.png) | ![Profiles & AutoEQ](screenshots/03_profiles_autoeq_framed.png) | ![Signal Path](screenshots/04_signal_path_framed.png) |
+
+| Apps & Guard | Audio Engine | Appearance & About |
+| :---: | :---: | :---: |
+| ![Apps & Guard](screenshots/05_apps_guard_framed.png) | ![Audio Engine](screenshots/06_settings_engine_framed.png) | ![Appearance & About](screenshots/07_settings_appearance_framed.png) |
+
+---
+
 ## Features
 
 ### Dual Audio Engine Architecture
