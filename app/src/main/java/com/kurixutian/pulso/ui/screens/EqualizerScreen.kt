@@ -7,17 +7,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,8 +33,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kurixutian.pulso.data.EqDeviceProfile
 import com.kurixutian.pulso.engine.AudioEngineKind
-import com.kurixutian.pulso.engine.math.AbCompareSlot
 import com.kurixutian.pulso.engine.math.AudioPipelineMode
+import com.kurixutian.pulso.engine.math.BuiltInMbcPreset
+import com.kurixutian.pulso.engine.math.EqPresetCategory
 import com.kurixutian.pulso.engine.math.GeqPresets
 import com.kurixutian.pulso.engine.math.MbcConfig
 import com.kurixutian.pulso.engine.math.PeqBand
@@ -43,50 +46,38 @@ import com.kurixutian.pulso.ui.components.EqVerticalFader
 import com.kurixutian.pulso.ui.components.FrequencyResponseGraph
 import com.kurixutian.pulso.ui.components.GlassDropdownOption
 import com.kurixutian.pulso.ui.components.LabeledGlassDropdown
-import com.kurixutian.pulso.ui.components.LiquidGlassModal
 import com.kurixutian.pulso.ui.components.PulsoIcons
-import com.kurixutian.pulso.ui.components.PulsoPillButton
-import com.kurixutian.pulso.ui.components.PulsoSearchBar
 import com.kurixutian.pulso.ui.components.PulsoSwitch
-import com.kurixutian.pulso.ui.components.liquidGlassBorder
-import com.kurixutian.pulso.ui.components.liquidGlassSurface
-import com.kurixutian.pulso.ui.theme.PulsoAccentGreen
+import com.kurixutian.pulso.ui.components.pulsoContentCard
+import com.kurixutian.pulso.ui.components.pulsoTonalControl
 import com.kurixutian.pulso.ui.theme.PulsoWarningDark
 import com.kurixutian.pulso.ui.theme.TabularTelemetry
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun EqualizerScreen(
     state: PulsoUiState,
-    spectrumBins: FloatArray,
-    onOpenSignalPath: () -> Unit,
-    onOpenNotificationAccess: () -> Unit,
-    onOpenAccessibilitySettings: () -> Unit,
-    onRequestProPcm: () -> Unit,
-    onToggleAbSlot: () -> Unit,
-    onCopyAbSlot: () -> Unit,
-    onEqEnabledChange: (Boolean) -> Unit,
-    onPeqModeChange: (Boolean) -> Unit,
-    onBandCountChange: (Int) -> Unit,
-    onChannelSplitChange: (Boolean) -> Unit,
+    spectrumBinsFlow: StateFlow<FloatArray>,
+    onOpenSignalPath: () -> Unit, onStartService: () -> Unit,
+    onOpenNotificationAccess: () -> Unit, onOpenAccessibilitySettings: () -> Unit,
+    onRequestProPcm: () -> Unit, onToggleAbSlot: () -> Unit, onCopyAbSlot: () -> Unit,
+    onUndo: () -> Unit, onRedo: () -> Unit,
+    onEqEnabledChange: (Boolean) -> Unit, onPeqModeChange: (Boolean) -> Unit,
+    onBandCountChange: (Int) -> Unit, onChannelSplitChange: (Boolean) -> Unit,
     onEditingChannelChange: (Boolean) -> Unit,
-    onBandLevelChange: (Int, Float) -> Unit,
-    onPresetSelect: (String) -> Unit,
-    onApplyProfile: (EqDeviceProfile) -> Unit,
-    onSaveCustomPreset: (String) -> Unit,
-    onDeleteCustomPreset: (String) -> Unit,
-    onUpdatePeqBand: (Int, PeqBand) -> Unit,
-    onAddPeqBand: () -> Unit,
-    onRemovePeqBand: (Int) -> Unit,
-    onPreampChange: (Float) -> Unit,
-    onLimiterChange: (Boolean) -> Unit,
-    onLimiterThresholdChange: (Float) -> Unit,
-    onLimiterRatioChange: (Float) -> Unit,
-    onBalanceChange: (Float) -> Unit,
+    onBandLevelPreview: (Int, Float) -> Unit, onBandLevelCommit: (Int, Float) -> Unit,
+    onPresetSelect: (String) -> Unit, onApplyProfile: (EqDeviceProfile) -> Unit,
+    onSaveCustomPreset: (String) -> Unit, onDeleteCustomPreset: (String) -> Unit,
+    onUpdatePeqBand: (Int, PeqBand) -> Unit, onPreviewPeqBand: (Int, PeqBand) -> Unit,
+    onCommitPeqBand: (Int, PeqBand) -> Unit, onAddPeqBand: () -> Unit, onRemovePeqBand: (Int) -> Unit,
+    onPreampChange: (Float) -> Unit, onToggleAutoHeadroom: () -> Unit, onBakeAutoHeadroom: () -> Unit,
+    onLimiterChange: (Boolean) -> Unit, onLimiterThresholdChange: (Float) -> Unit,
+    onLimiterRatioChange: (Float) -> Unit, onBalanceChange: (Float) -> Unit,
     onPipelineModeChange: (AudioPipelineMode) -> Unit,
-    onMbcUpdate: ((MbcConfig) -> MbcConfig) -> Unit,
-    onToneUpdate: ((ToneConfig) -> ToneConfig) -> Unit,
-    onSpatialUpdate: ((SpatialDspConfig) -> SpatialDspConfig) -> Unit,
-    onReverbPresetSelect: (String) -> Unit,
+    onMbcUpdate: ((MbcConfig) -> MbcConfig) -> Unit, onApplyMbcPreset: (BuiltInMbcPreset) -> Unit,
+    onIsoLoudnessEnabledChange: (Boolean) -> Unit, onIsoLoudnessRefChange: (Int) -> Unit,
+    onIsoLoudnessStrengthChange: (Int) -> Unit, onToneUpdate: ((ToneConfig) -> ToneConfig) -> Unit,
+    onSpatialUpdate: ((SpatialDspConfig) -> SpatialDspConfig) -> Unit, onReverbPresetSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val primary = MaterialTheme.colorScheme.primary
@@ -96,55 +87,95 @@ fun EqualizerScreen(
     val isBypassed = runtime.himigBypassActive || !cfg.masterEnabled
     val isProPcm = runtime.activeEngineKind == AudioEngineKind.PRO_PCM
     var subtab by remember { mutableIntStateOf(0) }
+    var activeBandDrags by remember { mutableIntStateOf(0) }
+    var selectedPeqBandIdx by remember { mutableIntStateOf(0) }
+    var isDraggingPeqNode by remember { mutableStateOf(false) }
+    val slotCount = if (cfg.safeBandCount == 15 || cfg.safeBandCount == 31) cfg.safeBandCount else 10
+    val draftBands = remember(slotCount) { mutableStateListOf<Float>().apply { repeat(slotCount) { add(0f) } } }
+    val editRight = cfg.channelSplitEnabled && state.editingRightChannel
+    val committedBands = if (editRight) cfg.effectiveRightBandLevels else cfg.bandLevels
+    val committedPeqBands = if (editRight) cfg.effectiveRightPeqBands else cfg.peqBands
+    var draftPeqBands by remember { mutableStateOf(committedPeqBands) }
 
+    LaunchedEffect(committedBands, editRight, slotCount, activeBandDrags) {
+        if (activeBandDrags == 0) {
+            for (i in 0 until slotCount) draftBands[i] = committedBands.getOrElse(i) { 0f }
+        }
+    }
+    LaunchedEffect(committedPeqBands, editRight, isDraggingPeqNode) {
+        if (!isDraggingPeqNode) {
+            draftPeqBands = committedPeqBands
+            if (selectedPeqBandIdx >= committedPeqBands.size) selectedPeqBandIdx = (committedPeqBands.size - 1).coerceAtLeast(0)
+        }
+    }
+
+    val liveDraftConfig = when {
+        activeBandDrags > 0 && !cfg.peqMode -> {
+            val snap = draftBands.toList()
+            if (editRight) cfg.copy(rightBandLevels = snap, eqEnabled = true)
+            else cfg.copy(bandLevels = snap, eqEnabled = true)
+        }
+        isDraggingPeqNode && cfg.peqMode -> {
+            if (editRight) cfg.copy(rightPeqBands = draftPeqBands, eqEnabled = true)
+            else cfg.copy(peqBands = draftPeqBands, eqEnabled = true)
+        }
+        else -> null
+    }
+
+    // Header already displays Himig Bypass status — avoid duplicating a second banner card.
     val attentionText = when {
-        runtime.himigBypassActive -> "Bypassed — Himig is playing"
-        !runtime.isServiceRunning -> "Engine stopped — tap Settings to start"
+        runtime.himigBypassActive -> null
+        !runtime.isServiceRunning -> "Engine stopped — tap to start"
         !runtime.notificationAccessGranted -> "Grant Notification Access for Himig Guard"
         runtime.engineStatus.lastError != null -> "Error: ${runtime.engineStatus.lastError}"
         runtime.captureWarning != null -> runtime.captureWarning
         else -> null
     }
 
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (attentionText != null) {
-            val isWarn = runtime.himigBypassActive || !runtime.notificationAccessGranted ||
-                runtime.engineStatus.lastError != null || runtime.captureWarning != null
-            val tint = if (isWarn) PulsoWarningDark else Color.White.copy(alpha = 0.72f)
+            val isWarn = !runtime.notificationAccessGranted || runtime.engineStatus.lastError != null || runtime.captureWarning != null
+            val tint = if (isWarn) PulsoWarningDark else primary
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(tint.copy(alpha = 0.12f))
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(tint.copy(alpha = 0.12f))
                     .clickable {
-                        if (!runtime.notificationAccessGranted && runtime.isServiceRunning && !runtime.himigBypassActive) {
-                            onOpenNotificationAccess()
-                        } else onOpenSignalPath()
-                    }
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        when {
+                            !runtime.isServiceRunning -> onStartService()
+                            !runtime.notificationAccessGranted -> onOpenNotificationAccess()
+                            else -> onOpenSignalPath()
+                        }
+                    }.padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(PulsoIcons.AlertTriangle, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+                Icon(PulsoIcons.AlertTriangle, null, tint = tint, modifier = Modifier.size(16.dp))
                 Text(attentionText, style = TabularTelemetry.copy(fontSize = 11.5.sp), color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
         }
 
         FrequencyResponseGraph(
-            config = cfg,
-            curvePoints = state.displayCurve,
-            rightCurvePoints = state.rightDisplayCurve,
-            spectrumBins = spectrumBins,
-            isBypassed = isBypassed
+            cfg, state.displayCurve, isBypassed, rightCurvePoints = state.rightDisplayCurve,
+            spectrumBinsFlow = spectrumBinsFlow, liveDraftConfig = liveDraftConfig,
+            currentVolumeFraction = state.currentVolumeFraction,
+            editingRightChannel = editRight,
+            selectedPeqBandIndex = selectedPeqBandIdx,
+            onSelectPeqBand = { selectedPeqBandIdx = it },
+            onPeqBandPreview = { idx, band ->
+                if (idx in draftPeqBands.indices) {
+                    draftPeqBands = draftPeqBands.toMutableList().apply { this[idx] = band }
+                }
+                onPreviewPeqBand(idx, band)
+            },
+            onPeqBandCommit = { idx, band ->
+                if (idx in draftPeqBands.indices) {
+                    draftPeqBands = draftPeqBands.toMutableList().apply { this[idx] = band }
+                }
+                onCommitPeqBand(idx, band)
+            },
+            onPeqDragStateChange = { isDraggingPeqNode = it }
         )
 
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color.White.copy(alpha = 0.055f))
-                .liquidGlassBorder(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
-                .padding(3.dp),
+            modifier = Modifier.fillMaxWidth().pulsoTonalControl(RoundedCornerShape(14.dp), fillAlpha = 0.055f, borderAlpha = 0.08f).padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             SegmentedPill("EQ & Dynamics", subtab == 0, primary, Modifier.weight(1f)) { subtab = 0 }
@@ -155,13 +186,17 @@ fun EqualizerScreen(
         when (subtab) {
             0 -> {
                 EqEditorCard(
-                    state, isBypassed, isProPcm, primary, subtle,
-                    onToggleAbSlot, onCopyAbSlot, onEqEnabledChange, onPeqModeChange,
+                    state, draftBands, isBypassed, isProPcm, primary, subtle,
+                    onToggleAbSlot, onCopyAbSlot, onUndo, onRedo, onEqEnabledChange, onPeqModeChange,
                     onBandCountChange, onChannelSplitChange, onEditingChannelChange,
-                    onBandLevelChange, onPresetSelect, onApplyProfile, onSaveCustomPreset, onDeleteCustomPreset,
-                    onUpdatePeqBand, onAddPeqBand, onRemovePeqBand
+                    onBandPreview = { idx, db -> if (idx in 0 until draftBands.size) draftBands[idx] = db; onBandLevelPreview(idx, db) },
+                    onBandCommit = { idx, db -> if (idx in 0 until draftBands.size) draftBands[idx] = db; onBandLevelCommit(idx, db) },
+                    onBandDragState = { dragging -> activeBandDrags = (activeBandDrags + if (dragging) 1 else -1).coerceAtLeast(0) },
+                    onPresetSelect, onApplyProfile, onSaveCustomPreset, onDeleteCustomPreset,
+                    selectedPeqBandIdx, { selectedPeqBandIdx = it }, onUpdatePeqBand, onAddPeqBand, onRemovePeqBand
                 )
-                DynamicsControlCard(cfg, isBypassed, isProPcm, onPreampChange, onBalanceChange, onLimiterChange, onLimiterThresholdChange, onLimiterRatioChange, onPipelineModeChange, onMbcUpdate)
+                DynamicsControlCard(cfg, state.activeAutoHeadroomDb, isBypassed, isProPcm, onPreampChange, onToggleAutoHeadroom, onBakeAutoHeadroom, onBalanceChange, onLimiterChange, onLimiterThresholdChange, onLimiterRatioChange, onPipelineModeChange, onMbcUpdate, onApplyMbcPreset)
+                IsoLoudnessCard(cfg, state.currentVolumeFraction, isBypassed, onIsoLoudnessEnabledChange, onIsoLoudnessRefChange, onIsoLoudnessStrengthChange)
                 ToneShapingCard(tone = cfg.tone, isBypassed = isBypassed, onToneUpdate = onToneUpdate)
             }
             1 -> StereoStageTab(cfg, runtime, isBypassed, onBalanceChange, onSpatialUpdate, onRequestProPcm, onOpenAccessibilitySettings)
@@ -172,208 +207,92 @@ fun EqualizerScreen(
 
 @Composable
 private fun EqEditorCard(
-    state: PulsoUiState,
-    isBypassed: Boolean,
-    isProPcm: Boolean,
-    primary: Color,
-    subtle: Color,
-    onToggleAbSlot: () -> Unit,
-    onCopyAbSlot: () -> Unit,
-    onEqEnabledChange: (Boolean) -> Unit,
-    onPeqModeChange: (Boolean) -> Unit,
-    onBandCountChange: (Int) -> Unit,
-    onChannelSplitChange: (Boolean) -> Unit,
-    onEditingChannelChange: (Boolean) -> Unit,
-    onBandLevelChange: (Int, Float) -> Unit,
-    onPresetSelect: (String) -> Unit,
-    onApplyProfile: (EqDeviceProfile) -> Unit,
-    onSaveCustomPreset: (String) -> Unit,
-    onDeleteCustomPreset: (String) -> Unit,
-    onUpdatePeqBand: (Int, PeqBand) -> Unit,
-    onAddPeqBand: () -> Unit,
-    onRemovePeqBand: (Int) -> Unit
+    state: PulsoUiState, draftBands: List<Float>, isBypassed: Boolean, isProPcm: Boolean, primary: Color, subtle: Color,
+    onToggleAbSlot: () -> Unit, onCopyAbSlot: () -> Unit, onUndo: () -> Unit, onRedo: () -> Unit,
+    onEqEnabledChange: (Boolean) -> Unit, onPeqModeChange: (Boolean) -> Unit,
+    onBandCountChange: (Int) -> Unit, onChannelSplitChange: (Boolean) -> Unit, onEditingChannelChange: (Boolean) -> Unit,
+    onBandPreview: (Int, Float) -> Unit, onBandCommit: (Int, Float) -> Unit, onBandDragState: (Boolean) -> Unit,
+    onPresetSelect: (String) -> Unit, onApplyProfile: (EqDeviceProfile) -> Unit,
+    onSaveCustomPreset: (String) -> Unit, onDeleteCustomPreset: (String) -> Unit,
+    selectedPeqBandIdx: Int, onSelectPeqBand: (Int) -> Unit,
+    onUpdatePeqBand: (Int, PeqBand) -> Unit, onAddPeqBand: () -> Unit, onRemovePeqBand: (Int) -> Unit
 ) {
     val cfg = state.config
     val editRight = cfg.channelSplitEnabled && state.editingRightChannel
-    val shownLevels = if (editRight) cfg.effectiveRightBandLevels else cfg.bandLevels
     val shownPeq = if (editRight) cfg.effectiveRightPeqBands else cfg.peqBands
     var showSaveDialog by remember { mutableStateOf(false) }
+    var lockBandDrag by remember { mutableStateOf(false) }
+    val bandCount = cfg.safeBandCount
+    val labels = GeqPresets.labelsFor(bandCount)
 
-    Column(
-        modifier = Modifier.fillMaxWidth().liquidGlassSurface(shape = RoundedCornerShape(24.dp)).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    Column(modifier = Modifier.fillMaxWidth().pulsoContentCard(shape = RoundedCornerShape(24.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val activeMeta = GeqPresets.find(cfg.preset)?.subtitle
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("Equalizer · ${if (isProPcm) "Pro PCM" else "Native DP"}", fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp, color = Color.White)
-                Text("Preset: ${cfg.preset}", style = MaterialTheme.typography.bodySmall, color = subtle)
+                Text(activeMeta ?: "Preset: ${cfg.preset}", style = MaterialTheme.typography.bodySmall, color = subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             PulsoSwitch(checked = cfg.eqEnabled && !isBypassed, onCheckedChange = onEqEnabledChange, enabled = !isBypassed)
         }
 
-        // Real Kyant0 Liquid Glass dropdown selectors
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val modeText = if (cfg.peqMode) "Parametric EQ" else "Graphic ${cfg.safeBandCount}-Band"
-            LabeledGlassDropdown(
-                label = "EQ Mode",
-                value = modeText,
-                accent = primary,
-                options = listOf(
-                    GlassDropdownOption("Graphic EQ (10-Band)", !cfg.peqMode && cfg.safeBandCount == 10) { onPeqModeChange(false); onBandCountChange(10) },
-                    GlassDropdownOption("Graphic EQ (5-Band)", !cfg.peqMode && cfg.safeBandCount == 5) { onPeqModeChange(false); onBandCountChange(5) },
-                    GlassDropdownOption("Parametric EQ (1–16 Bands)", cfg.peqMode) { onPeqModeChange(true) }
-                ),
-                modifier = Modifier.weight(1.15f)
-            )
-            val chText = when {
-                !cfg.channelSplitEnabled -> "Stereo (L+R)"
-                state.editingRightChannel -> "Right Only"
-                else -> "Left Only"
-            }
-            LabeledGlassDropdown(
-                label = "Channels",
-                value = chText,
-                accent = if (editRight) PulsoAccentGreen else primary,
-                options = listOf(
-                    GlassDropdownOption("Stereo (Linked L+R)", !cfg.channelSplitEnabled) { onChannelSplitChange(false) },
-                    GlassDropdownOption("Left Channel", cfg.channelSplitEnabled && !state.editingRightChannel) { onChannelSplitChange(true); onEditingChannelChange(false) },
-                    GlassDropdownOption("Right Channel", cfg.channelSplitEnabled && state.editingRightChannel) { onChannelSplitChange(true); onEditingChannelChange(true) }
-                ),
-                modifier = Modifier.weight(1f)
-            )
-            val activeA = state.abCompare.activeSlot == AbCompareSlot.A
-            LabeledGlassDropdown(
-                label = "Compare",
-                value = if (activeA) "Slot A" else "Slot B",
-                accent = Color.White,
-                options = listOf(
-                    GlassDropdownOption(if (activeA) "Switch to Slot B" else "Switch to Slot A", false, onClick = onToggleAbSlot),
-                    GlassDropdownOption(if (activeA) "Copy A → B" else "Copy B → A", false, onClick = onCopyAbSlot)
-                ),
-                modifier = Modifier.weight(0.85f)
-            )
-        }
+        EqQuickControlsBar(
+            cfg.peqMode, bandCount, cfg.channelSplitEnabled, state.editingRightChannel, state.abCompare.activeSlot,
+            state.canUndo, state.canRedo, primary,
+            onSelectGeqBands = { count -> onBandCountChange(count) },
+            onSelectPeq = { onPeqModeChange(true) },
+            onSelectChannel = { split, right -> onChannelSplitChange(split); if (split) onEditingChannelChange(right) },
+            onToggleAbSlot = onToggleAbSlot, onCopyAbSlot = onCopyAbSlot, onUndo = onUndo, onRedo = onRedo
+        )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val presetOptions = buildList {
-                state.customPresets.forEach { (name, profile) ->
-                    add(
-                        GlassDropdownOption(
-                            label = "$name (Saved)",
-                            selected = cfg.preset == name,
-                            onDelete = { onDeleteCustomPreset(name) },
-                            onClick = { onApplyProfile(profile) }
-                        )
-                    )
+                state.customPresets.entries.forEachIndexed { i, (name, profile) ->
+                    add(GlassDropdownOption(name, cfg.preset == name, "Saved custom preset", if (i == 0) "Custom" else null, { onDeleteCustomPreset(name) }) { onApplyProfile(profile) })
                 }
-                GeqPresets.NAMES.forEach { name ->
-                    add(
-                        GlassDropdownOption(
-                            label = name,
-                            selected = cfg.preset == name,
-                            onClick = { onPresetSelect(name) }
-                        )
-                    )
+                EqPresetCategory.entries.forEach { cat ->
+                    GeqPresets.byCategory(cat).forEachIndexed { i, preset ->
+                        add(GlassDropdownOption(preset.name, cfg.preset == preset.name, preset.subtitle, if (i == 0) cat.label else null) { onPresetSelect(preset.name) })
+                    }
                 }
             }
-            LabeledGlassDropdown(
-                label = "Preset",
-                value = cfg.preset,
-                accent = primary,
-                options = presetOptions,
-                modifier = Modifier.weight(1f)
-            )
+            LabeledGlassDropdown("Preset", cfg.preset, primary, presetOptions, Modifier.weight(1f))
             val saveShape = RoundedCornerShape(12.dp)
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .liquidGlassSurface(shape = saveShape, subtle = true)
-                    .liquidGlassBorder(0.5.dp, Color.White.copy(alpha = 0.12f), saveShape)
-                    .clip(saveShape)
-                    .clickable(enabled = !isBypassed) { showSaveDialog = true },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = PulsoIcons.Save,
-                    contentDescription = "Save custom preset",
-                    tint = if (isBypassed) Color.White.copy(alpha = 0.35f) else primary,
-                    modifier = Modifier.size(19.dp)
-                )
+            Box(modifier = Modifier.size(48.dp).pulsoTonalControl(saveShape, fillAlpha = 0.07f, borderAlpha = 0.10f).clickable(enabled = !isBypassed) { showSaveDialog = true }, contentAlignment = Alignment.Center) {
+                Icon(PulsoIcons.Save, "Save custom preset", tint = if (isBypassed) Color.White.copy(alpha = 0.35f) else primary, modifier = Modifier.size(19.dp))
             }
         }
 
         if (!cfg.peqMode) {
-            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(if (cfg.safeBandCount == 10) 4.dp else 10.dp)) {
-                GeqPresets.labelsFor(cfg.safeBandCount).forEachIndexed { idx, freq ->
-                    EqVerticalFader(freqLabel = freq, db = shownLevels.getOrElse(idx) { 0f }, compact = cfg.safeBandCount == 10, enabled = !isBypassed && cfg.eqEnabled, onDbChange = { onBandLevelChange(idx, it) }, modifier = Modifier.weight(1f))
+            val hint = if (bandCount >= 15) "Swipe ↔ for $bandCount bands · Hold 150ms to drag" else "Hold 150ms to drag · Double-tap resets"
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(hint, style = TabularTelemetry.copy(fontSize = 9.5.sp), color = subtle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                MiniChip(if (lockBandDrag) "Instant" else "Scroll-Safe", lockBandDrag, primary, enabled = !isBypassed && cfg.eqEnabled) { lockBandDrag = !lockBandDrag }
+            }
+            if (bandCount >= 15) {
+                LazyRow(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    items(labels.size, key = { it }) { idx ->
+                        EqVerticalFader(
+                            labels[idx], draftBands.getOrElse(idx) { 0f }, compact = true, enabled = !isBypassed && cfg.eqEnabled,
+                            lockVerticalDrag = lockBandDrag, onDbChange = { onBandPreview(idx, it) }, onDbChangeFinished = { onBandCommit(idx, it) },
+                            onDragStateChange = onBandDragState, modifier = Modifier.width(36.dp)
+                        )
+                    }
+                }
+            } else {
+                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(if (bandCount == 10) 4.dp else 10.dp)) {
+                    labels.forEachIndexed { idx, freq ->
+                        EqVerticalFader(
+                            freq, draftBands.getOrElse(idx) { 0f }, compact = bandCount == 10, enabled = !isBypassed && cfg.eqEnabled,
+                            lockVerticalDrag = lockBandDrag, onDbChange = { onBandPreview(idx, it) }, onDbChangeFinished = { onBandCommit(idx, it) },
+                            onDragStateChange = onBandDragState, modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         } else {
-            PeqBandEditorSection(bands = shownPeq, enabled = !isBypassed && cfg.eqEnabled, onUpdateBand = onUpdatePeqBand, onAddBand = onAddPeqBand, onRemoveBand = onRemovePeqBand)
+            PeqBandEditorSection(bands = shownPeq, enabled = !isBypassed && cfg.eqEnabled, selectedBandIndex = selectedPeqBandIdx, onSelectBand = onSelectPeqBand, onUpdateBand = onUpdatePeqBand, onAddBand = onAddPeqBand, onRemoveBand = onRemovePeqBand)
         }
     }
 
-    if (showSaveDialog) {
-        var name by remember { mutableStateOf("") }
-        LiquidGlassModal(onDismissRequest = { showSaveDialog = false }) {
-            Column(
-                modifier = Modifier.fillMaxWidth().liquidGlassSurface(shape = RoundedCornerShape(24.dp), modalTintAlpha = 0.65f).padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text("Save Custom Preset", fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = Color.White)
-                PulsoSearchBar(name, { name = it }, "Preset name")
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                    PulsoPillButton("Cancel", { showSaveDialog = false })
-                    PulsoPillButton("Save", { if (name.isNotBlank()) { onSaveCustomPreset(name); showSaveDialog = false } }, filled = true)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun MiniChip(label: String, selected: Boolean, accent: Color, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .heightIn(min = 36.dp)
-            .clip(CircleShape)
-            .background(if (selected) accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.055f))
-            .liquidGlassBorder(0.5.dp, if (selected) accent.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.08f), CircleShape)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            style = TabularTelemetry.copy(fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
-            color = if (selected) accent else Color.White.copy(alpha = 0.80f),
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-internal fun SegmentedPill(label: String, selected: Boolean, primary: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(
-        modifier = modifier
-            .heightIn(min = 38.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) primary.copy(alpha = 0.18f) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            fontSize = 11.5.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (selected) primary else Color.White.copy(alpha = 0.60f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
+    if (showSaveDialog) SavePresetModal(onDismiss = { showSaveDialog = false }, onSave = onSaveCustomPreset)
 }

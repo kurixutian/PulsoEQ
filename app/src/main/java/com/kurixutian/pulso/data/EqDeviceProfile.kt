@@ -8,6 +8,7 @@ import com.kurixutian.pulso.engine.math.PeqBand
 import com.kurixutian.pulso.engine.math.PulsoDspConfig
 import com.kurixutian.pulso.engine.math.ToneConfig
 import com.kurixutian.pulso.engine.math.defaultPeqBands
+import com.kurixutian.pulso.engine.math.normalizeGeqBandCount
 import com.kurixutian.pulso.engine.pcm.ReverbConfig
 import com.kurixutian.pulso.engine.pcm.SpatialDspConfig
 
@@ -48,53 +49,67 @@ data class EqDeviceProfile(
     val crossfeedEnabled: Boolean = false,
     val crossfeedStrengthPercent: Int = 50,
     val monoDownmix: Boolean = false,
-    val reverbConfig: ReverbConfig = ReverbConfig()
+    val reverbConfig: ReverbConfig = ReverbConfig(),
+    val autoHeadroomEnabled: Boolean = true,
+    val isoLoudnessEnabled: Boolean = false,
+    val isoLoudnessRefPercent: Int = 80,
+    val isoLoudnessStrengthPercent: Int = 60
 ) {
-    fun toDspConfig(masterEnabled: Boolean = true): PulsoDspConfig = PulsoDspConfig(
-        masterEnabled = masterEnabled,
-        eqEnabled = eqEnabled,
-        peqMode = peqMode,
-        bandCount = if (bandCount == 5) 5 else 10,
-        preampDb = preampDb.coerceIn(-12f, 12f),
-        bandLevels = List(10) { idx -> (bandLevels.getOrNull(idx) ?: 0f).coerceIn(-12f, 12f) },
-        peqBands = peqBands.map { it.clamped() },
-        preset = preset.ifBlank { "Flat" },
-        tone = ToneConfig(
-            enabled = toneEnabled,
-            bassBoostPercent = bassBoostPercent.coerceIn(0, 100),
-            bassBoostFreqHz = bassBoostFreqHz.coerceIn(40, 250),
-            trebleBoostPercent = trebleBoostPercent.coerceIn(0, 100)
-        ),
-        limiterEnabled = limiterEnabled,
-        balance = balance.coerceIn(-1f, 1f),
-        pipelineMode = pipelineMode,
-        peqResolutionBands = if (peqResolutionBands == 64) 64 else 31,
-        mbc = mbc.normalized(),
-        limiterThresholdDb = limiterThresholdDb.coerceIn(-24f, 0f),
-        limiterRatio = limiterRatio.coerceIn(1.0f, 20.0f),
-        channelSplitEnabled = channelSplitEnabled,
-        rightBandLevels = rightBandLevels?.let { list ->
-            List(10) { idx -> (list.getOrNull(idx) ?: 0f).coerceIn(-12f, 12f) }
-        },
-        rightPeqBands = rightPeqBands?.map { it.clamped() },
-        spatial = SpatialDspConfig(
-            stereoExpandPercent = stereoExpandPercent,
-            crossfeedEnabled = crossfeedEnabled,
-            crossfeedStrengthPercent = crossfeedStrengthPercent,
-            monoDownmix = monoDownmix,
-            reverb = reverbConfig
-        ).clamped()
-    )
+    fun toDspConfig(masterEnabled: Boolean = true): PulsoDspConfig {
+        val safeBands = normalizeGeqBandCount(bandCount)
+        val slotCount = if (safeBands == 15 || safeBands == 31) safeBands else 10
+        return PulsoDspConfig(
+            masterEnabled = masterEnabled,
+            eqEnabled = eqEnabled,
+            peqMode = peqMode,
+            bandCount = safeBands,
+            preampDb = preampDb.coerceIn(-12f, 12f),
+            bandLevels = List(slotCount) { idx -> (bandLevels.getOrNull(idx) ?: 0f).coerceIn(-12f, 12f) },
+            peqBands = peqBands.map { it.clamped() },
+            preset = preset.ifBlank { "Flat" },
+            tone = ToneConfig(
+                enabled = toneEnabled,
+                bassBoostPercent = bassBoostPercent.coerceIn(0, 100),
+                bassBoostFreqHz = bassBoostFreqHz.coerceIn(40, 250),
+                trebleBoostPercent = trebleBoostPercent.coerceIn(0, 100)
+            ),
+            limiterEnabled = limiterEnabled,
+            balance = balance.coerceIn(-1f, 1f),
+            pipelineMode = pipelineMode,
+            peqResolutionBands = if (peqResolutionBands == 64) 64 else 31,
+            mbc = mbc.normalized(),
+            limiterThresholdDb = limiterThresholdDb.coerceIn(-24f, 0f),
+            limiterRatio = limiterRatio.coerceIn(1.0f, 20.0f),
+            channelSplitEnabled = channelSplitEnabled,
+            rightBandLevels = rightBandLevels?.let { list ->
+                List(slotCount) { idx -> (list.getOrNull(idx) ?: 0f).coerceIn(-12f, 12f) }
+            },
+            rightPeqBands = rightPeqBands?.map { it.clamped() },
+            spatial = SpatialDspConfig(
+                stereoExpandPercent = stereoExpandPercent,
+                crossfeedEnabled = crossfeedEnabled,
+                crossfeedStrengthPercent = crossfeedStrengthPercent,
+                monoDownmix = monoDownmix,
+                reverb = reverbConfig
+            ).clamped(),
+            autoHeadroomEnabled = autoHeadroomEnabled,
+            isoLoudnessEnabled = isoLoudnessEnabled,
+            isoLoudnessRefPercent = isoLoudnessRefPercent.coerceIn(50, 100),
+            isoLoudnessStrengthPercent = isoLoudnessStrengthPercent.coerceIn(0, 100)
+        )
+    }
 
     companion object {
-        fun fromDspConfig(config: PulsoDspConfig, label: String = ""): EqDeviceProfile =
-            EqDeviceProfile(
+        fun fromDspConfig(config: PulsoDspConfig, label: String = ""): EqDeviceProfile {
+            val safeBands = config.safeBandCount
+            val slotCount = if (safeBands == 15 || safeBands == 31) safeBands else 10
+            return EqDeviceProfile(
                 label = label,
                 eqEnabled = config.eqEnabled,
                 peqMode = config.peqMode,
-                bandCount = config.safeBandCount,
+                bandCount = safeBands,
                 preampDb = config.preampDb.coerceIn(-12f, 12f),
-                bandLevels = List(10) { idx ->
+                bandLevels = List(slotCount) { idx ->
                     (config.bandLevels.getOrNull(idx) ?: 0f).coerceIn(-12f, 12f)
                 },
                 peqBands = config.peqBands.map { it.clamped() },
@@ -112,14 +127,19 @@ data class EqDeviceProfile(
                 limiterRatio = config.limiterRatio.coerceIn(1.0f, 20.0f),
                 channelSplitEnabled = config.channelSplitEnabled,
                 rightBandLevels = config.rightBandLevels?.let { list ->
-                    List(10) { idx -> (list.getOrNull(idx) ?: 0f).coerceIn(-12f, 12f) }
+                    List(slotCount) { idx -> (list.getOrNull(idx) ?: 0f).coerceIn(-12f, 12f) }
                 },
                 rightPeqBands = config.rightPeqBands?.map { it.clamped() },
                 stereoExpandPercent = config.spatial.stereoExpandPercent.coerceIn(0, 100),
                 crossfeedEnabled = config.spatial.crossfeedEnabled,
                 crossfeedStrengthPercent = config.spatial.crossfeedStrengthPercent.coerceIn(10, 100),
                 monoDownmix = config.spatial.monoDownmix,
-                reverbConfig = config.spatial.reverb.clamped()
+                reverbConfig = config.spatial.reverb.clamped(),
+                autoHeadroomEnabled = config.autoHeadroomEnabled,
+                isoLoudnessEnabled = config.isoLoudnessEnabled,
+                isoLoudnessRefPercent = config.safeIsoRefPercent,
+                isoLoudnessStrengthPercent = config.safeIsoStrengthPercent
             )
+        }
     }
 }

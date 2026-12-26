@@ -19,3 +19,7 @@ app/build/
 *.iml
 .DS_Store
 Thumbs.db
+
+# Local audit reports
+PULSO_V2_MAX_AUDIT.md
+PULSO_V3_AUDIT.md

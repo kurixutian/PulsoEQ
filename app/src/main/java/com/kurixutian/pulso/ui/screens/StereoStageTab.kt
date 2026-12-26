@@ -26,7 +26,7 @@ import com.kurixutian.pulso.session.PulsoRuntimeSnapshot
 import com.kurixutian.pulso.ui.components.DspSliderRow
 import com.kurixutian.pulso.ui.components.PulsoPillButton
 import com.kurixutian.pulso.ui.components.PulsoSwitch
-import com.kurixutian.pulso.ui.components.liquidGlassSurface
+import com.kurixutian.pulso.ui.components.pulsoContentCard
 import com.kurixutian.pulso.ui.theme.EditorialMicroLabel
 import com.kurixutian.pulso.ui.theme.PulsoAccentGreen
 import com.kurixutian.pulso.ui.theme.PulsoWarningDark
@@ -70,7 +70,7 @@ internal fun StereoStageTab(
         }
 
         Column(
-            modifier = Modifier.fillMaxWidth().liquidGlassSurface(shape = RoundedCornerShape(24.dp)).padding(16.dp),
+            modifier = Modifier.fillMaxWidth().pulsoContentCard(shape = RoundedCornerShape(24.dp)).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text("STEREO & SOUNDSTAGE", style = EditorialMicroLabel, color = primary)

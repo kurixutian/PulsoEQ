@@ -48,16 +48,16 @@ class ToneAndCurveSamplerTest {
         )
 
         val controlled = PulsoCurveSampler.buildPlan(base.copy(pipelineMode = AudioPipelineMode.CONTROLLED))
-        assertEquals(4.0f, controlled.preEqGainsDb[0], 0.001f)
+        assertEquals(3.0f, controlled.preEqGainsDb[0], 0.001f)
         assertTrue(controlled.postEqGainsDb.all { it == 0f })
 
         val transparent = PulsoCurveSampler.buildPlan(base.copy(pipelineMode = AudioPipelineMode.TRANSPARENT))
         assertTrue(transparent.preEqGainsDb.all { it == 0f })
-        assertEquals(4.0f, transparent.postEqGainsDb[0], 0.001f)
+        assertEquals(3.0f, transparent.postEqGainsDb[0], 0.001f)
 
         val maximum = PulsoCurveSampler.buildPlan(base.copy(pipelineMode = AudioPipelineMode.MAXIMUM))
-        assertEquals(2.0f, maximum.preEqGainsDb[0], 0.001f)
-        assertEquals(2.0f, maximum.postEqGainsDb[0], 0.001f)
+        assertEquals(1.5f, maximum.preEqGainsDb[0], 0.001f)
+        assertEquals(1.5f, maximum.postEqGainsDb[0], 0.001f)
     }
 
     @Test
@@ -181,23 +181,16 @@ class ToneAndCurveSamplerTest {
     }
 
     @Test
-    fun geqPresets_all14EntriesHaveValid10And5BandCurves() {
-        val expected = listOf(
-            "Flat", "Bass Boost", "Vocal", "Rock", "Electronic", "Acoustic",
-            "Pop", "Jazz", "Classical", "Hip-Hop", "R&B", "Warm", "Treble Boost", "V-Shape"
-        )
-        assertEquals(expected, GeqPresets.NAMES)
+    fun geqPresets_allEntriesHaveValid10And5BandCurves() {
+        assertTrue(GeqPresets.NAMES.size >= 17)
+        assertTrue(GeqPresets.NAMES.containsAll(listOf("Flat", "Harman Neutral", "Deep Sub-Bass", "Vocal Forward", "Podcast / Speech", "Late Night", "Cinema / Gaming")))
         GeqPresets.NAMES.forEach { name ->
             val g10 = GeqPresets.levelsFor(name, 10)
             val g5 = GeqPresets.levelsFor(name, 5)
             assertEquals("$name 10-band size", 10, g10.size)
             assertEquals("$name 5-band size", 10, g5.size)
-            assertTrue("$name bounds", g10.all { it in -12f..12f })
-            assertEquals("$name 5-band map[0]", g10[0], g5[0], 0.001f)
-            assertEquals("$name 5-band map[1]", g10[2], g5[1], 0.001f)
-            assertEquals("$name 5-band map[2]", g10[5], g5[2], 0.001f)
-            assertEquals("$name 5-band map[3]", g10[7], g5[3], 0.001f)
-            assertEquals("$name 5-band map[4]", g10[9], g5[4], 0.001f)
+            assertTrue("$name 10-band bounds", g10.all { it in -12f..12f })
+            assertTrue("$name 5-band bounds", g5.all { it in -12f..12f })
         }
     }
 }

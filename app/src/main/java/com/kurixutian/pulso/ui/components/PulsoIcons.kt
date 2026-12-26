@@ -186,4 +186,16 @@ object PulsoIcons {
             p("M9.26 7.68 5 12l2 5"); p("m10 14 5 2 3.5-3.5"); p("m18 12 1-1 1 1-1 1Z")
         }
     }
+    val Undo by lazy {
+        icon("Undo") {
+            p("M3 7v6h6")
+            p("M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13")
+        }
+    }
+    val Redo by lazy {
+        icon("Redo") {
+            p("M21 7v6h-6")
+            p("M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7")
+        }
+    }
 }

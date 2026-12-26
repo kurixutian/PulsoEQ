@@ -23,19 +23,24 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import com.kurixutian.pulso.ui.theme.LocalAmoledPureBlack
+import com.kurixutian.pulso.ui.theme.LocalBatterySaverEnabled
 import com.kurixutian.pulso.ui.theme.LocalPulsoGlowColors
 import com.kurixutian.pulso.ui.theme.PulsoBlack
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 
+private const val AMBIENT_FRAME_INTERVAL_NS = 33_333_333L // ~30 fps cap to prevent 120 Hz blur burn.
+
 data class BackdropVisualizerTuning(
-    val enabled: Boolean = true,
-    val blurPercent: Int = 30,
-    val dimPercent: Int = 20,
-    val glowPercent: Int = 80,
-    val speedPercent: Int = 55,
+    val enabled: Boolean = false,
+    val blurPercent: Int = 60,
+    val dimPercent: Int = 68,
+    val glowPercent: Int = 35,
+    val speedPercent: Int = 35,
     val sensitivityPercent: Int = 80
 )
 
@@ -46,15 +51,17 @@ data class BackdropVisualizerTuning(
  */
 @Composable
 fun PulsoAmbientVisualizer(
-    spectrumBins: FloatArray,
+    spectrumBinsFlow: StateFlow<FloatArray>,
     tuning: BackdropVisualizerTuning,
     isActiveAudio: Boolean,
     modifier: Modifier = Modifier
 ) {
     val glow = LocalPulsoGlowColors.current
-    val enabled = tuning.enabled
+    val amoledPureBlack = LocalAmoledPureBlack.current
+    val batterySaver = LocalBatterySaverEnabled.current
+    val enabled = tuning.enabled && !amoledPureBlack && !batterySaver
     if (!enabled) {
-        // Skip frame loop, blur node, and orbs for a true #000000 AMOLED background.
+        // Skip frame loop, blur node, and orbs for a true #000000 AMOLED background (0 Hz idle GPU).
         Box(modifier = modifier.fillMaxSize().background(PulsoBlack))
         return
     }
@@ -64,7 +71,6 @@ fun PulsoAmbientVisualizer(
     val blurDp = (tuning.blurPercent.coerceIn(0, 100) / 100f * 42f).dp
     val dimAlpha = (tuning.dimPercent.coerceIn(0, 100) / 100f) * 0.88f
 
-    val latestBins by rememberUpdatedState(spectrumBins)
     val latestSens by rememberUpdatedState(sensScale)
     val latestSpeed by rememberUpdatedState(speedRadPerSec)
 
@@ -77,53 +83,63 @@ fun PulsoAmbientVisualizer(
     var beatPulse by remember { mutableFloatStateOf(0f) }
     var frameTick by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(enabled) {
+    LaunchedEffect(enabled, isActiveAudio) {
         if (!enabled) {
             displayBins.fill(0f)
             bass = 0f; mid = 0f; high = 0f; beatPulse = 0f
+            return@LaunchedEffect
+        }
+        if (!isActiveAudio) {
+            // Keep static subtle orb glow when silent/idle — 0 Hz frame loop burn!
+            displayBins.fill(0f)
+            bass = 0f; mid = 0f; high = 0f; beatPulse = 0f
+            frameTick++
             return@LaunchedEffect
         }
         var lastNanos = 0L
         var bassBaseline = 0f
         while (true) {
             withFrameNanos { now ->
-                if (lastNanos != 0L) {
-                    val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    val sens = latestSens
-                    val src = latestBins
-                    val binAttack = 1f - exp(-22f * dt)
-                    val binDecay = 1f - exp(-8f * dt)
-                    for (i in displayBins.indices) {
-                        val target = (sampleBin(src, i) * sens).coerceIn(0f, 1.5f)
-                        val k = if (target > displayBins[i]) binAttack else binDecay
-                        displayBins[i] += (target - displayBins[i]) * k
-                    }
-
-                    val rawBass = bandAvg(displayBins, 0, 5).coerceIn(0f, 1.5f)
-                    val rawMid = bandAvg(displayBins, 5, 16).coerceIn(0f, 1.5f)
-                    val rawHigh = bandAvg(displayBins, 16, 32).coerceIn(0f, 1.5f)
-
-                    val envAlpha = 1f - exp(-14f * dt)
-                    bass += (rawBass - bass) * envAlpha
-                    mid += (rawMid - mid) * envAlpha
-                    high += (rawHigh - high) * envAlpha
-
-                    // Kick/beat transient detector against adaptive rolling bass floor.
-                    val baseAlpha = 1f - exp(-2.2f * dt)
-                    bassBaseline += (rawBass - bassBaseline) * baseAlpha
-                    val excess = (rawBass - bassBaseline * 1.18f - 0.04f).coerceAtLeast(0f)
-                    val kick = (excess * 3.2f).coerceIn(0f, 1.35f)
-                    if (kick > beatPulse) {
-                        beatPulse = kick
-                    } else {
-                        beatPulse *= exp(-7.5f * dt)
-                    }
-
-                    val beatBoost = 1.0 + bass * 1.25 + beatPulse * 1.4
-                    phase += dt.toDouble() * latestSpeed.toDouble() * beatBoost
-                    frameTick++
+                if (lastNanos == 0L) {
+                    lastNanos = now
+                    return@withFrameNanos
                 }
+                if (now - lastNanos < AMBIENT_FRAME_INTERVAL_NS) return@withFrameNanos
+                val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.06f)
                 lastNanos = now
+                val sens = latestSens
+                val src = spectrumBinsFlow.value
+                val binAttack = 1f - exp(-22f * dt)
+                val binDecay = 1f - exp(-8f * dt)
+                for (i in displayBins.indices) {
+                    val target = (sampleBin(src, i) * sens).coerceIn(0f, 1.5f)
+                    val k = if (target > displayBins[i]) binAttack else binDecay
+                    displayBins[i] += (target - displayBins[i]) * k
+                }
+
+                val rawBass = bandAvg(displayBins, 0, 5).coerceIn(0f, 1.5f)
+                val rawMid = bandAvg(displayBins, 5, 16).coerceIn(0f, 1.5f)
+                val rawHigh = bandAvg(displayBins, 16, 32).coerceIn(0f, 1.5f)
+
+                val envAlpha = 1f - exp(-14f * dt)
+                bass += (rawBass - bass) * envAlpha
+                mid += (rawMid - mid) * envAlpha
+                high += (rawHigh - high) * envAlpha
+
+                // Kick/beat transient detector against adaptive rolling bass floor.
+                val baseAlpha = 1f - exp(-2.2f * dt)
+                bassBaseline += (rawBass - bassBaseline) * baseAlpha
+                val excess = (rawBass - bassBaseline * 1.18f - 0.04f).coerceAtLeast(0f)
+                val kick = (excess * 3.2f).coerceIn(0f, 1.35f)
+                if (kick > beatPulse) {
+                    beatPulse = kick
+                } else {
+                    beatPulse *= exp(-7.5f * dt)
+                }
+
+                val beatBoost = 1.0 + bass * 1.25 + beatPulse * 1.4
+                phase += dt.toDouble() * latestSpeed.toDouble() * beatBoost
+                frameTick++
             }
         }
     }

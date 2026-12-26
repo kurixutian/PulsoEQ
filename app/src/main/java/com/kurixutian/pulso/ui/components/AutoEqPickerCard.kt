@@ -43,9 +43,8 @@ import com.kurixutian.pulso.ui.theme.PulsoWarningDark
 import com.kurixutian.pulso.ui.theme.TabularTelemetry
 
 /**
- * Collapsible Liquid Glass AutoEQ picker that searches the live `jaakkopasanen/AutoEq`
- * GitHub database (5,000+ headphones & IEMs, cached 7 days) and falls back cleanly
- * to the built-in [AutoEqCatalog] when offline.
+ * Collapsible matte-frosted AutoEQ picker backed by the bundled compressed offline index
+ * (`assets/autoeq_index.tsv.gz`) with optional live `jaakkopasanen/AutoEq` online search.
  */
 @Composable
 fun AutoEqPickerCard(
@@ -59,36 +58,40 @@ fun AutoEqPickerCard(
 
     var expanded by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(false) }
+    var loadingOnline by remember { mutableStateOf(false) }
+    var offlineEntries by remember { mutableStateOf(AutoEqCatalog.entries) }
     var onlineEntries by remember { mutableStateOf<List<AutoEqOnlineEntry>?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(Unit) {
+        offlineEntries = AutoEqCatalog.loadFromAssets(context)
+    }
+
     LaunchedEffect(expanded) {
-        if (!expanded || onlineEntries != null || loading) return@LaunchedEffect
-        loading = true
+        if (!expanded || onlineEntries != null || loadingOnline) return@LaunchedEffect
+        loadingOnline = true
         loadError = null
         AutoEqOnlineClient.loadIndex(context.cacheDir)
             .onSuccess { onlineEntries = it }
-            .onFailure { loadError = "Offline fallback active (${it.message ?: "no network"})" }
-        loading = false
+            .onFailure { loadError = "Offline index active (${it.message ?: "no network"})" }
+        loadingOnline = false
     }
 
     val liveList = onlineEntries
     val badgeColor = if (liveList != null) PulsoAccentGreen else PulsoWarningDark
     val badgeText = when {
-        loading -> "Syncing…"
+        loadingOnline -> "Syncing…"
         liveList != null -> "Online · ${liveList.size}"
-        else -> "Offline · ${AutoEqCatalog.entries.size}"
+        else -> "Offline · ${offlineEntries.size}"
     }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .liquidGlassSurface(shape = RoundedCornerShape(24.dp))
+            .pulsoContentCard(shape = RoundedCornerShape(24.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Collapsible dropdown trigger header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -102,7 +105,7 @@ fun AutoEqPickerCard(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("AUTOEQ DATABASE", style = EditorialMicroLabel, color = primary)
                 Text(
-                    text = if (expanded) "Tap to collapse" else "Search 5,000+ headphones & IEMs",
+                    text = if (expanded) "Tap to collapse" else "Search ${offlineEntries.size} offline · online AutoEQ supported",
                     style = MaterialTheme.typography.bodySmall,
                     color = subtle,
                     maxLines = 1,
@@ -129,47 +132,55 @@ fun AutoEqPickerCard(
 
         AnimatedVisibility(visible = expanded) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PulsoSearchBar(query, { query = it }, "e.g. CMF Buds 2, AirPods, HD 600…")
+                PulsoSearchBar(query, { query = it }, "e.g. Sony XM5, Moondrop, Harman…")
 
-                if (loading) {
+                if (loadingOnline) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = primary)
-                        Text("Loading AutoEq database…", style = MaterialTheme.typography.bodySmall, color = subtle)
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = primary)
+                        Text("Syncing online AutoEQ index… showing ${offlineEntries.size} offline", style = MaterialTheme.typography.bodySmall, color = subtle)
                     }
                 }
                 loadError?.let {
                     Text(it, style = TabularTelemetry.copy(fontSize = 10.5.sp), color = PulsoWarningDark)
                 }
 
-                if (liveList != null) {
-                    val matches = remember(liveList, query) { AutoEqOnlineClient.search(liveList, query, limit = 15) }
-                    if (matches.isEmpty()) {
-                        Text(
-                            "No AutoEq match for \"$query\". AutoEq only covers measured headphones & IEMs (most Bluetooth speakers aren't listed).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = subtle
-                        )
-                    } else {
-                        matches.forEachIndexed { idx, item ->
-                            if (idx > 0) HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
-                            CatalogRow(item.name, item.source) { onApplyOnlineEntry(item) }
-                        }
+                val offlineMatches = remember(offlineEntries, query) {
+                    AutoEqCatalog.search(query, offlineEntries, limit = 12)
+                }
+                val onlineMatches = remember(liveList, query, offlineMatches) {
+                    if (liveList == null) emptyList()
+                    else {
+                        val seen = offlineMatches.map { it.name.lowercase() }.toSet()
+                        AutoEqOnlineClient.search(liveList, query, limit = 18)
+                            .filterNot { it.name.lowercase() in seen }
+                            .take(12)
                     }
-                } else if (!loading) {
-                    val matches = remember(query) { AutoEqCatalog.search(query).take(8) }
-                    if (matches.isEmpty()) {
-                        Text("No offline match. Connect to internet to search 5,000+ models.", style = MaterialTheme.typography.bodySmall, color = subtle)
-                    } else {
-                        matches.forEachIndexed { idx, item ->
-                            if (idx > 0) HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
-                            CatalogRow(item.name, "${item.category} · ${item.bands.size} bands · ${item.preampDb} dB") {
-                                onApplyOfflineEntry(item)
-                            }
-                        }
+                }
+
+                if (offlineMatches.isEmpty() && onlineMatches.isEmpty()) {
+                    Text(
+                        if (liveList == null) "No offline match for \"$query\". Connect to search online AutoEQ."
+                        else "No AutoEQ match for \"$query\".",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = subtle
+                    )
+                } else {
+                    var rendered = 0
+                    offlineMatches.take(if (onlineMatches.isNotEmpty()) 6 else 12).forEach { item ->
+                        if (rendered++ > 0) HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+                        val brandPrefix = if (item.brand.isNotEmpty() && !item.name.startsWith(item.brand, ignoreCase = true)) "${item.brand} · " else ""
+                        CatalogRow(
+                            title = item.name,
+                            subtitle = "Offline · ${brandPrefix}${item.category} · ${item.bands.size}B · ${item.preampDb} dB"
+                        ) { onApplyOfflineEntry(item) }
+                    }
+                    onlineMatches.forEach { item ->
+                        if (rendered++ > 0) HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+                        CatalogRow(item.name, "Online · ${item.source}") { onApplyOnlineEntry(item) }
                     }
                 }
             }

@@ -104,7 +104,7 @@ fun GlobalSignalPathSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 400.dp)
-                .liquidGlassSurface(shape = sheetShape, modalTintAlpha = 0.55f)
+                .liquidGlassOverlaySurface(shape = sheetShape, modalTintAlpha = 0.55f)
                 .liquidGlassBorder(0.5.dp, stageBorder, sheetShape)
                 .padding(horizontal = 20.dp, vertical = 18.dp)
                 .verticalScroll(rememberScrollState())

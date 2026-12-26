@@ -1,13 +1,21 @@
 package com.kurixutian.pulso.ui
 
+import com.kurixutian.pulso.data.DecodedBackupResult
+import com.kurixutian.pulso.data.PulsoBackupArchive
+import com.kurixutian.pulso.data.PulsoBackupHelper
 import com.kurixutian.pulso.data.PulsoPreferences
-import com.kurixutian.pulso.data.PulsoProfileJsonCodec
 import com.kurixutian.pulso.engine.math.PulsoDspConfig
 import com.kurixutian.pulso.engine.math.parseEqualizerApoTxt
 
+data class ImportBackupOutcome(
+    val ok: Boolean,
+    val restoredFullV2: Boolean,
+    val message: String
+)
+
 /**
- * Handles AutoEQ `.txt` parsing and Pulso/Himig JSON profile import/export
- * cleanly outside [PulsoViewModel].
+ * Handles AutoEQ `.txt` parsing and Pulso v2 full backup / v1 bundle / Himig JSON
+ * import-export cleanly outside [PulsoViewModel].
  */
 class ProfileImportExportDelegate(private val prefs: PulsoPreferences) {
 
@@ -35,18 +43,33 @@ class ProfileImportExportDelegate(private val prefs: PulsoPreferences) {
         )
     }
 
-    fun importProfileJson(rawJson: String): Pair<Boolean, String> =
-        PulsoProfileJsonCodec.decodeBundleOrHimig(rawJson).fold(
-            onSuccess = { bundle ->
-                bundle.profiles.forEach { (k, p) -> prefs.saveDeviceProfile(k, p) }
-                bundle.customPresets.forEach { (k, p) -> prefs.saveCustomPreset(k, p) }
-                val total = bundle.profiles.size + bundle.customPresets.size
-                true to "Imported $total profile${if (total == 1) "" else "s"}"
+    fun importProfileJson(rawJson: String): ImportBackupOutcome =
+        PulsoBackupArchive.decodeBackup(rawJson).fold(
+            onSuccess = { decoded ->
+                when (decoded) {
+                    is DecodedBackupResult.FullV2 -> {
+                        val snap = decoded.snapshot
+                        PulsoBackupHelper.restoreSnapshot(prefs, snap)
+                        val msg = "Restored v2 backup · ${snap.deviceProfiles.size} device, ${snap.appProfiles.size} app, ${snap.customPresets.size} presets & settings"
+                        ImportBackupOutcome(ok = true, restoredFullV2 = true, message = msg)
+                    }
+                    is DecodedBackupResult.LegacyProfiles -> {
+                        val b = decoded.bundle
+                        b.profiles.forEach { (k, p) -> prefs.saveDeviceProfile(k, p) }
+                        b.customPresets.forEach { (k, p) -> prefs.saveCustomPreset(k, p) }
+                        val total = b.profiles.size + b.customPresets.size
+                        ImportBackupOutcome(
+                            ok = true,
+                            restoredFullV2 = false,
+                            message = "Imported $total profile${if (total == 1) "" else "s"} from ${decoded.sourceLabel}"
+                        )
+                    }
+                }
             },
             onFailure = { err ->
-                false to "Import failed: ${err.message ?: "invalid JSON"}"
+                ImportBackupOutcome(ok = false, restoredFullV2 = false, message = "Import failed: ${err.message ?: "invalid JSON"}")
             }
         )
 
-    fun exportJson(): String = prefs.exportBundleJson()
+    fun exportJson(): String = PulsoBackupHelper.exportSnapshotJson(prefs)
 }

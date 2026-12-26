@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import com.kurixutian.pulso.BuildConfig
 import com.kurixutian.pulso.data.HeaderStyle
 import com.kurixutian.pulso.engine.AudioEngineKind
+import com.kurixutian.pulso.engine.pcm.PcmBufferSizing
 import com.kurixutian.pulso.engine.pcm.PcmCaptureConfigPolicy
 import com.kurixutian.pulso.ui.PulsoUiState
 import com.kurixutian.pulso.ui.components.BackdropVisualizerTuning
@@ -30,7 +31,7 @@ import com.kurixutian.pulso.ui.components.LiquidGlassTuningCard
 import com.kurixutian.pulso.ui.components.PulsoPillButton
 import com.kurixutian.pulso.ui.components.PulsoSwitch
 import com.kurixutian.pulso.ui.components.ReliabilityStatusCard
-import com.kurixutian.pulso.ui.components.liquidGlassSurface
+import com.kurixutian.pulso.ui.components.pulsoContentCard
 import com.kurixutian.pulso.ui.theme.AppUiFont
 import com.kurixutian.pulso.ui.theme.ColorThemeMode
 import com.kurixutian.pulso.ui.theme.EditorialMicroLabel
@@ -44,6 +45,7 @@ fun SettingsScreen(
     onSelectNativeEngine: () -> Unit,
     onRequestProPcmEngine: () -> Unit,
     onPeqResolutionChange: (Int) -> Unit,
+    onPcmBufferSizeChange: (Int) -> Unit,
     onAutoSwitchDeviceChange: (Boolean) -> Unit,
     onAutoSwitchAppChange: (Boolean) -> Unit,
     onVisualizerEnabledChange: (Boolean) -> Unit,
@@ -52,6 +54,7 @@ fun SettingsScreen(
     onGlassTuningChange: (LiquidGlassTuning) -> Unit,
     onHeaderStyleChange: (HeaderStyle) -> Unit,
     onSeamlessBordersChange: (Boolean) -> Unit,
+    onAmoledPureBlackChange: (Boolean) -> Unit,
     onAppUiFontChange: (AppUiFont) -> Unit,
     onColorThemeChange: (ColorThemeMode) -> Unit,
     onBackdropVizChange: (BackdropVisualizerTuning) -> Unit,
@@ -67,7 +70,7 @@ fun SettingsScreen(
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // 1. Core Engine & Processing
         Column(
-            modifier = Modifier.fillMaxWidth().liquidGlassSurface(shape = RoundedCornerShape(24.dp)).padding(16.dp),
+            modifier = Modifier.fillMaxWidth().pulsoContentCard(shape = RoundedCornerShape(24.dp)).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text("AUDIO ENGINE", style = EditorialMicroLabel, color = primary)
@@ -96,9 +99,27 @@ fun SettingsScreen(
             }
         }
 
+        // 1b. Audio Buffer (Pro PCM + live HAL telemetry)
+        Column(
+            modifier = Modifier.fillMaxWidth().pulsoContentCard(shape = RoundedCornerShape(24.dp)).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("AUDIO BUFFER", style = EditorialMicroLabel, color = primary)
+            Text("Pro PCM Buffer Size", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White)
+            Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.05f)).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                PcmBufferSizing.PRESET_MS.forEach { ms ->
+                    SegmentedPill(PcmBufferSizing.labelForMs(ms), state.pcmBufferSizeMs == ms, primary, Modifier.weight(1f)) { onPcmBufferSizeChange(ms) }
+                }
+            }
+            Text("Higher buffers prevent crackling on heavy Reverb/PEQ; Auto uses low latency.", style = MaterialTheme.typography.bodySmall, color = subtle)
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+            Text("Device HAL Buffer: ${state.runtime.halBufferInfo.formatLabel()}", style = TabularTelemetry.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = primary)
+            Text("Android controls third-party app buffers in Native DP mode.", style = MaterialTheme.typography.bodySmall, color = subtle)
+        }
+
         // 2. Automation & Visualizer
         Column(
-            modifier = Modifier.fillMaxWidth().liquidGlassSurface(shape = RoundedCornerShape(24.dp)).padding(16.dp),
+            modifier = Modifier.fillMaxWidth().pulsoContentCard(shape = RoundedCornerShape(24.dp)).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text("AUTOMATION", style = EditorialMicroLabel, color = primary)
@@ -118,6 +139,7 @@ fun SettingsScreen(
             tuning = state.glassTuning,
             headerStyle = state.headerStyle,
             seamlessBorders = state.seamlessBorders,
+            amoledPureBlack = state.amoledPureBlack,
             appUiFont = state.appUiFont,
             colorThemeMode = state.colorThemeMode,
             backdropViz = state.backdropViz,
@@ -125,6 +147,7 @@ fun SettingsScreen(
             onTuningChange = onGlassTuningChange,
             onHeaderStyleChange = onHeaderStyleChange,
             onSeamlessBordersChange = onSeamlessBordersChange,
+            onAmoledPureBlackChange = onAmoledPureBlackChange,
             onAppUiFontChange = onAppUiFontChange,
             onColorThemeChange = onColorThemeChange,
             onBackdropVizChange = onBackdropVizChange
@@ -134,7 +157,7 @@ fun SettingsScreen(
         ReliabilityStatusCard(state.runtime.notificationAccessGranted, state.batteryUnrestricted, state.notificationsAllowed, onOpenNotificationAccess, onOpenBatterySettings)
 
         Column(
-            modifier = Modifier.fillMaxWidth().liquidGlassSurface(shape = RoundedCornerShape(24.dp)).padding(16.dp),
+            modifier = Modifier.fillMaxWidth().pulsoContentCard(shape = RoundedCornerShape(24.dp)).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text("SYSTEM AUDIO", style = EditorialMicroLabel, color = primary)
@@ -149,7 +172,7 @@ fun SettingsScreen(
 
         // 5. About
         Column(
-            modifier = Modifier.fillMaxWidth().liquidGlassSurface(shape = RoundedCornerShape(24.dp)).padding(16.dp),
+            modifier = Modifier.fillMaxWidth().pulsoContentCard(shape = RoundedCornerShape(24.dp)).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text("ABOUT", style = EditorialMicroLabel, color = primary)

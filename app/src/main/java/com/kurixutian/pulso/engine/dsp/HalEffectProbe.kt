@@ -1,6 +1,9 @@
 package com.kurixutian.pulso.engine.dsp
 
+import android.content.Context
+import android.media.AudioManager
 import android.media.audiofx.AudioEffect
+import com.kurixutian.pulso.engine.pcm.HalBufferInfo
 
 data class HalCapabilities(
     val hasDynamicsProcessing: Boolean = false,
@@ -39,4 +42,13 @@ object HalEffectProbe {
         cached = result
         return result
     }
+
+    /** Queries hardware audio output sample rate and frames-per-buffer from [AudioManager]. */
+    fun probeBufferInfo(context: Context): HalBufferInfo = runCatching {
+        val mgr = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return@runCatching HalBufferInfo()
+        val sr = mgr.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 0
+        val frames = mgr.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull() ?: 0
+        HalBufferInfo(sampleRateHz = sr, framesPerBuffer = frames)
+    }.getOrDefault(HalBufferInfo())
 }

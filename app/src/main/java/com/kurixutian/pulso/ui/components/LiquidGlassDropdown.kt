@@ -60,6 +60,8 @@ import kotlin.math.roundToInt
 data class GlassDropdownOption(
     val label: String,
     val selected: Boolean = false,
+    val subtitle: String? = null,
+    val sectionHeader: String? = null,
     val onDelete: (() -> Unit)? = null,
     val onClick: () -> Unit
 )
@@ -92,9 +94,7 @@ fun LabeledGlassDropdown(
     Column(
         modifier = modifier
             .onGloballyPositioned { anchorRect = it.boundsInRoot() }
-            .liquidGlassSurface(shape = shape, subtle = true)
-            .liquidGlassBorder(0.5.dp, Color.White.copy(alpha = 0.12f), shape)
-            .clip(shape)
+            .pulsoTonalControl(shape = shape, fillAlpha = 0.065f, borderAlpha = 0.10f)
             .clickable(enabled = showDropdown != null) {
                 showDropdown?.invoke(GlassDropdownRequest(anchorRect, label, accent, options))
             }
@@ -242,6 +242,15 @@ fun LiquidGlassDropdownOverlay(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     request.options.forEach { option ->
+                        option.sectionHeader?.let { header ->
+                            Text(
+                                text = header.uppercase(),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = request.accent.copy(alpha = 0.78f),
+                                modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 2.dp)
+                            )
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -253,15 +262,25 @@ fun LiquidGlassDropdownOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = option.label,
-                                fontSize = 12.5.sp,
-                                fontWeight = if (option.selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (option.selected) request.accent else Color.White.copy(alpha = 0.90f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = option.label,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (option.selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (option.selected) request.accent else Color.White.copy(alpha = 0.90f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                option.subtitle?.let { sub ->
+                                    Text(
+                                        text = sub,
+                                        fontSize = 10.sp,
+                                        color = Color.White.copy(alpha = 0.56f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                             if (option.selected) {
                                 Icon(
                                     imageVector = PulsoIcons.CheckCircle,

@@ -135,12 +135,23 @@ data class PulsoDspConfig(
     val channelSplitEnabled: Boolean = false,
     val rightBandLevels: List<Float>? = null,
     val rightPeqBands: List<PeqBand>? = null,
-    val spatial: SpatialDspConfig = SpatialDspConfig()
+    val spatial: SpatialDspConfig = SpatialDspConfig(),
+    val autoHeadroomEnabled: Boolean = true,
+    val isoLoudnessEnabled: Boolean = false,
+    val isoLoudnessRefPercent: Int = 80,
+    val isoLoudnessStrengthPercent: Int = 60
 ) {
-    val safeBandCount: Int get() = if (bandCount == 5) 5 else 10
+    val safeBandCount: Int get() = normalizeGeqBandCount(bandCount)
     val safeResolutionBands: Int get() = if (peqResolutionBands == 64) 64 else 31
+    val safeIsoRefPercent: Int get() = isoLoudnessRefPercent.coerceIn(50, 100)
+    val safeIsoStrengthPercent: Int get() = isoLoudnessStrengthPercent.coerceIn(0, 100)
     val effectiveRightBandLevels: List<Float> get() = rightBandLevels ?: bandLevels
     val effectiveRightPeqBands: List<PeqBand> get() = rightPeqBands ?: peqBands
+}
+
+fun normalizeGeqBandCount(count: Int): Int = when (count) {
+    5, 15, 31 -> count
+    else -> 10
 }
 
 data class AbCompareState(

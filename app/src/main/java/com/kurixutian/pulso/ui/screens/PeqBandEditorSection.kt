@@ -20,10 +20,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,13 +46,14 @@ import kotlin.math.roundToInt
 internal fun PeqBandEditorSection(
     bands: List<PeqBand>,
     enabled: Boolean,
+    selectedBandIndex: Int,
+    onSelectBand: (Int) -> Unit,
     onUpdateBand: (Int, PeqBand) -> Unit,
     onAddBand: () -> Unit,
     onRemoveBand: (Int) -> Unit
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val subtle = MaterialTheme.colorScheme.onSurfaceVariant
-    var expandedIdx by remember { mutableIntStateOf(0) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -64,11 +61,18 @@ internal fun PeqBandEditorSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "${bands.size} / $MAX_PEQ_BANDS bands · Q log 0.1–16",
-                style = TabularTelemetry.copy(fontSize = 11.sp),
-                color = subtle
-            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = "${bands.size} / $MAX_PEQ_BANDS bands · Q log 0.1–16",
+                    style = TabularTelemetry.copy(fontSize = 11.sp),
+                    color = subtle
+                )
+                Text(
+                    text = "Drag nodes to tune · Double-tap node to reset",
+                    style = TabularTelemetry.copy(fontSize = 9.5.sp),
+                    color = subtle.copy(alpha = 0.85f)
+                )
+            }
             Box(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
@@ -86,7 +90,7 @@ internal fun PeqBandEditorSection(
         }
 
         bands.forEachIndexed { idx, band ->
-            val expanded = expandedIdx == idx
+            val expanded = selectedBandIndex == idx
             val freqText = if (band.frequencyHz >= 1000f) {
                 String.format(Locale.US, "%.1fk", band.frequencyHz / 1000f)
             } else "${band.frequencyHz.roundToInt()}"
@@ -100,7 +104,7 @@ internal fun PeqBandEditorSection(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .clickable { expandedIdx = if (expanded) -1 else idx },
+                        .clickable { onSelectBand(if (expanded) -1 else idx) },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -203,7 +207,7 @@ internal fun PeqBandEditorSection(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             IconButton(
                                 onClick = {
-                                    expandedIdx = (idx - 1).coerceAtLeast(0)
+                                    onSelectBand((idx - 1).coerceAtLeast(0))
                                     onRemoveBand(idx)
                                 },
                                 enabled = enabled,

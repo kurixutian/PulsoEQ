@@ -21,6 +21,7 @@ import com.kurixutian.pulso.engine.math.PeqBand
 import com.kurixutian.pulso.engine.math.PeqFilterType
 import com.kurixutian.pulso.engine.math.defaultMbcBands
 import com.kurixutian.pulso.engine.math.defaultPeqBands
+import com.kurixutian.pulso.engine.math.normalizeGeqBandCount
 import com.kurixutian.pulso.engine.pcm.ReverbConfig
 
 data class PulsoPresetBundle(
@@ -104,14 +105,16 @@ object PulsoProfileJsonCodec {
         return result
     }
 
-    private fun profileToMap(p: EqDeviceProfile): Map<String, Any?> {
+    internal fun profileToMap(p: EqDeviceProfile): Map<String, Any?> {
         val map = linkedMapOf<String, Any?>()
         if (p.label.isNotBlank()) map["label"] = p.label
         map["eqEnabled"] = p.eqEnabled
         map["peqMode"] = p.peqMode
-        map["bandCount"] = if (p.bandCount == 5) 5 else 10
+        val safeBands = normalizeGeqBandCount(p.bandCount)
+        val slotCount = if (safeBands == 15 || safeBands == 31) safeBands else 10
+        map["bandCount"] = safeBands
         map["preampDb"] = p.preampDb.coerceIn(MIN_PREAMP_DB, MAX_PREAMP_DB).toDouble()
-        map["bandLevels"] = encodeBandLevels(p.bandLevels)
+        map["bandLevels"] = encodeBandLevels(p.bandLevels, slotCount)
         map["peqBands"] = encodePeqBands(p.peqBands)
         map["preset"] = p.preset.ifBlank { "Flat" }
         map["toneEnabled"] = p.toneEnabled
@@ -126,13 +129,17 @@ object PulsoProfileJsonCodec {
         map["peqResolutionBands"] = if (p.peqResolutionBands == 64) 64 else 31
         map["mbc"] = encodeMbc(p.mbc)
         map["channelSplitEnabled"] = p.channelSplitEnabled
-        p.rightBandLevels?.let { map["rightBandLevels"] = encodeBandLevels(it) }
+        p.rightBandLevels?.let { map["rightBandLevels"] = encodeBandLevels(it, slotCount) }
         p.rightPeqBands?.let { map["rightPeqBands"] = encodePeqBands(it) }
         map["stereoExpandPercent"] = p.stereoExpandPercent.coerceIn(0, 100)
         map["crossfeedEnabled"] = p.crossfeedEnabled
         map["crossfeedStrengthPercent"] = p.crossfeedStrengthPercent.coerceIn(10, 100)
         map["monoDownmix"] = p.monoDownmix
         map["reverbConfig"] = encodeReverb(p.reverbConfig)
+        map["autoHeadroomEnabled"] = p.autoHeadroomEnabled
+        map["isoLoudnessEnabled"] = p.isoLoudnessEnabled
+        map["isoLoudnessRefPercent"] = p.isoLoudnessRefPercent.coerceIn(50, 100)
+        map["isoLoudnessStrengthPercent"] = p.isoLoudnessStrengthPercent.coerceIn(0, 100)
         return map
     }
 
@@ -151,8 +158,8 @@ object PulsoProfileJsonCodec {
         )
     }
 
-    private fun encodeBandLevels(levels: List<Float>): List<Double> =
-        List(10) { idx -> (levels.getOrNull(idx) ?: 0f).coerceIn(MIN_GEQ_GAIN_DB, MAX_GEQ_GAIN_DB).toDouble() }
+    private fun encodeBandLevels(levels: List<Float>, slotCount: Int = 10): List<Double> =
+        List(slotCount) { idx -> (levels.getOrNull(idx) ?: 0f).coerceIn(MIN_GEQ_GAIN_DB, MAX_GEQ_GAIN_DB).toDouble() }
 
     private fun encodePeqBands(bands: List<PeqBand>): List<Map<String, Any?>> =
         bands.take(MAX_PEQ_BANDS).map { b ->
@@ -187,8 +194,10 @@ object PulsoProfileJsonCodec {
         )
     }
 
-    private fun mapToProfile(m: Map<String, Any?>): EqDeviceProfile {
-        val bandLevels = decodeBandLevels(m["bandLevels"]) ?: List(10) { 0f }
+    internal fun mapToProfile(m: Map<String, Any?>): EqDeviceProfile {
+        val safeBands = normalizeGeqBandCount((m["bandCount"] as? Number)?.toInt() ?: 10)
+        val slotCount = if (safeBands == 15 || safeBands == 31) safeBands else 10
+        val bandLevels = decodeBandLevels(m["bandLevels"], slotCount) ?: List(slotCount) { 0f }
         val peqBands = decodePeqBands(m["peqBands"]) ?: defaultPeqBands()
         val pipelineMode = (m["pipelineMode"] as? String)
             ?.let { runCatching { AudioPipelineMode.valueOf(it) }.getOrNull() }
@@ -198,7 +207,7 @@ object PulsoProfileJsonCodec {
             label = (m["label"] as? String).orEmpty(),
             eqEnabled = m["eqEnabled"] as? Boolean ?: false,
             peqMode = m["peqMode"] as? Boolean ?: false,
-            bandCount = ((m["bandCount"] as? Number)?.toInt() ?: 10).let { if (it == 5) 5 else 10 },
+            bandCount = safeBands,
             preampDb = ((m["preampDb"] as? Number)?.toFloat() ?: 0f).coerceIn(MIN_PREAMP_DB, MAX_PREAMP_DB),
             bandLevels = bandLevels,
             peqBands = peqBands,
@@ -217,13 +226,17 @@ object PulsoProfileJsonCodec {
             peqResolutionBands = ((m["peqResolutionBands"] as? Number)?.toInt() ?: 31).let { if (it == 64) 64 else 31 },
             mbc = decodeMbc(asMap(m["mbc"])),
             channelSplitEnabled = m["channelSplitEnabled"] as? Boolean ?: false,
-            rightBandLevels = decodeBandLevels(m["rightBandLevels"]),
+            rightBandLevels = decodeBandLevels(m["rightBandLevels"], slotCount),
             rightPeqBands = decodePeqBands(m["rightPeqBands"]),
             stereoExpandPercent = ((m["stereoExpandPercent"] as? Number)?.toInt() ?: 0).coerceIn(0, 100),
             crossfeedEnabled = m["crossfeedEnabled"] as? Boolean ?: false,
             crossfeedStrengthPercent = ((m["crossfeedStrengthPercent"] as? Number)?.toInt() ?: 50).coerceIn(10, 100),
             monoDownmix = m["monoDownmix"] as? Boolean ?: false,
-            reverbConfig = decodeReverb(asMap(m["reverbConfig"]))
+            reverbConfig = decodeReverb(asMap(m["reverbConfig"])),
+            autoHeadroomEnabled = m["autoHeadroomEnabled"] as? Boolean ?: true,
+            isoLoudnessEnabled = m["isoLoudnessEnabled"] as? Boolean ?: false,
+            isoLoudnessRefPercent = ((m["isoLoudnessRefPercent"] as? Number)?.toInt() ?: 80).coerceIn(50, 100),
+            isoLoudnessStrengthPercent = ((m["isoLoudnessStrengthPercent"] as? Number)?.toInt() ?: 60).coerceIn(0, 100)
         )
     }
 
@@ -243,9 +256,9 @@ object PulsoProfileJsonCodec {
         ).clamped()
     }
 
-    private fun decodeBandLevels(raw: Any?): List<Float>? {
+    private fun decodeBandLevels(raw: Any?, slotCount: Int = 10): List<Float>? {
         val list = raw as? List<*> ?: return null
-        return List(10) { idx ->
+        return List(slotCount) { idx ->
             ((list.getOrNull(idx) as? Number)?.toFloat() ?: 0f).coerceIn(MIN_GEQ_GAIN_DB, MAX_GEQ_GAIN_DB)
         }
     }

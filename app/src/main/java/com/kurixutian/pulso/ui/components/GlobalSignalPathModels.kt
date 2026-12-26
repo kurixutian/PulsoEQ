@@ -91,6 +91,8 @@ object GlobalSignalPathModels {
         val stage3Secondary = if (isProPcm) {
             buildString {
                 append(if (config.limiterEnabled) "tanh Limiter" else "Limiter Off")
+                val bufLabel = if (runtime.pcmBufferSizeMs <= 0) "Auto" else "${runtime.pcmBufferSizeMs} ms"
+                append(" · Buf $bufLabel")
                 if (runtime.captureWarning != null) append(" · Capture Note")
                 runtime.engineStatus.lastError?.let { append(" · Err: $it") }
             }
@@ -100,6 +102,7 @@ object GlobalSignalPathModels {
                 append(if (config.mbc.enabled) " · MBC On" else " · MBC Off")
                 append(" · Lim ${if (config.limiterEnabled) String.format(Locale.US, "%.1f dB", config.limiterThresholdDb) else "Off"}")
                 append(" · ${runtime.engineStatus.attachedSessions.size} sess")
+                if (runtime.halBufferInfo.isValid) append(" · HAL ${runtime.halBufferInfo.formatLabel()}")
                 val caps = runtime.halCapabilities
                 if (caps.hasEnvReverb || caps.hasVirtualizer) {
                     val halList = buildList {

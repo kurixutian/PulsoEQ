@@ -26,6 +26,7 @@ interface PcmCaptureTransport {
     fun start(processor: PulsoPcmProcessor, userExcludedPackages: Set<String>, includeGames: Boolean = false)
     fun setPaused(paused: Boolean)
     fun setNonHimigMediaPlaying(playing: Boolean)
+    fun setBufferSizeMs(ms: Int) {}
     fun stopSync()
 }
 
@@ -41,6 +42,7 @@ class AudioPlaybackCaptureTransport(
     private val mediaProjection: MediaProjection?,
     private val sampleRateHz: Int = DEFAULT_SAMPLE_RATE_HZ,
     private val policy: PcmCaptureConfigPolicy = PcmCaptureConfigPolicy(),
+    initialBufferSizeMs: Int = 0,
     private val onWarningChanged: (String?) -> Unit = {},
     private val onError: (String?) -> Unit = {}
 ) : PcmCaptureTransport {
@@ -49,6 +51,7 @@ class AudioPlaybackCaptureTransport(
     private val running = AtomicBoolean(false)
     private val paused = AtomicBoolean(false)
     private val nonHimigMediaPlaying = AtomicBoolean(false)
+    @Volatile private var targetBufferSizeMs: Int = PcmBufferSizing.normalizeMs(initialBufferSizeMs)
 
     @Volatile private var workerThread: Thread? = null
     @Volatile private var activeRecord: AudioRecord? = null
@@ -117,11 +120,20 @@ class AudioPlaybackCaptureTransport(
         captureCfg: AudioPlaybackCaptureConfiguration,
         encoding: Int
     ): Triple<AudioRecord, AudioTrack, Int>? {
-        val bytesPerFrame = if (encoding == AudioFormat.ENCODING_PCM_FLOAT) 8 else 4
+        val bytesPerFrame = if (encoding == AudioFormat.ENCODING_PCM_FLOAT) {
+            PcmBufferSizing.STEREO_FLOAT_BYTES_PER_FRAME
+        } else {
+            PcmBufferSizing.STEREO_PCM16_BYTES_PER_FRAME
+        }
         val minRec = AudioRecord.getMinBufferSize(sampleRateHz, AudioFormat.CHANNEL_IN_STEREO, encoding)
-            .coerceAtLeast(FRAMES_PER_BUFFER * bytesPerFrame)
         val minTrk = AudioTrack.getMinBufferSize(sampleRateHz, AudioFormat.CHANNEL_OUT_STEREO, encoding)
-            .coerceAtLeast(FRAMES_PER_BUFFER * bytesPerFrame)
+        val recBytes = PcmBufferSizing.computeBufferBytes(sampleRateHz, bytesPerFrame, minRec, targetBufferSizeMs, FRAMES_PER_BUFFER)
+        val trkBytes = PcmBufferSizing.computeBufferBytes(sampleRateHz, bytesPerFrame, minTrk, targetBufferSizeMs, FRAMES_PER_BUFFER)
+        val perfMode = if (PcmBufferSizing.useLowLatencyMode(targetBufferSizeMs)) {
+            AudioTrack.PERFORMANCE_MODE_LOW_LATENCY
+        } else {
+            AudioTrack.PERFORMANCE_MODE_NONE
+        }
 
         val rec = runCatching {
             AudioRecord.Builder()
@@ -132,7 +144,7 @@ class AudioPlaybackCaptureTransport(
                         .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
                         .build()
                 )
-                .setBufferSizeInBytes(minRec * 2)
+                .setBufferSizeInBytes(recBytes)
                 .setAudioPlaybackCaptureConfig(captureCfg)
                 .build()
         }.getOrNull() ?: return null
@@ -158,8 +170,8 @@ class AudioPlaybackCaptureTransport(
                         .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                         .build()
                 )
-                .setBufferSizeInBytes(minTrk * 2)
-                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                .setBufferSizeInBytes(trkBytes)
+                .setPerformanceMode(perfMode)
                 .build()
         }.getOrNull()
 
@@ -178,6 +190,10 @@ class AudioPlaybackCaptureTransport(
 
     override fun setNonHimigMediaPlaying(playing: Boolean) {
         nonHimigMediaPlaying.set(playing)
+    }
+
+    override fun setBufferSizeMs(ms: Int) {
+        targetBufferSizeMs = PcmBufferSizing.normalizeMs(ms)
     }
 
     override fun stopSync() {

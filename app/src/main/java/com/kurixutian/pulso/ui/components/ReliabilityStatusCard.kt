@@ -49,7 +49,7 @@ fun ReliabilityStatusCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .liquidGlassSurface(shape = RoundedCornerShape(24.dp))
+            .pulsoContentCard(shape = RoundedCornerShape(24.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {

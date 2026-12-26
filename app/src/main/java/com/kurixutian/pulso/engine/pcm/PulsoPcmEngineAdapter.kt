@@ -27,6 +27,7 @@ class PulsoPcmEngineAdapter(
     private var userExcludedPackages: Set<String> = emptySet()
     private var lastError: String? = null
     private var nonHimigMediaPlaying: Boolean = false
+    private var bufferSizeMs: Int = 0
 
     private val _status = MutableStateFlow(DspEngineStatus(engineMode = EngineMode.GLOBAL_SESSION_0))
     override val status: StateFlow<DspEngineStatus> = _status.asStateFlow()
@@ -34,6 +35,20 @@ class PulsoPcmEngineAdapter(
     fun setNonHimigMediaPlaying(playing: Boolean) {
         nonHimigMediaPlaying = playing
         transport.setNonHimigMediaPlaying(playing)
+    }
+
+    fun updateBufferSizeMs(ms: Int) {
+        val safe = PcmBufferSizing.normalizeMs(ms)
+        if (bufferSizeMs == safe) return
+        bufferSizeMs = safe
+        transport.setBufferSizeMs(safe)
+        if (transport.isRunning) {
+            transport.stopSync()
+            if (resolveBypassReason() == BypassReason.NONE) {
+                startCaptureIfNeeded()
+            }
+        }
+        publishStatus()
     }
 
     fun reportError(error: String?) {

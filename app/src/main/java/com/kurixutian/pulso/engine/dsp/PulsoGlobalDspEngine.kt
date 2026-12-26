@@ -44,6 +44,7 @@ class PulsoGlobalDspEngine(
 
     private var engineMode: EngineMode = EngineMode.PER_APP
     private var currentConfig: PulsoDspConfig = PulsoDspConfig()
+    private var currentVolumeFraction: Float = 1f
     private var currentPlan: SampledDspPlan = PulsoCurveSampler.buildPlan(currentConfig)
     private var externalBypass: BypassReason = BypassReason.NONE
     private var lastError: String? = null
@@ -66,7 +67,7 @@ class PulsoGlobalDspEngine(
             wasBypassed = resolveBypassReason() != BypassReason.NONE
             prevActivePlan = currentPlan
             currentConfig = config
-            targetPlan = PulsoCurveSampler.buildPlan(config)
+            targetPlan = PulsoCurveSampler.buildPlan(config, currentVolumeFraction = currentVolumeFraction)
             currentPlan = targetPlan
             nowBypassed = resolveBypassReason() != BypassReason.NONE
             if (!nowBypassed) {
@@ -80,6 +81,24 @@ class PulsoGlobalDspEngine(
         }
         if (!wasBypassed && nowBypassed) triggerRampOut(prevActivePlan)
         else if (wasBypassed && !nowBypassed) triggerRampIn(targetPlan)
+    }
+
+    override suspend fun updateVolumeFraction(volumeFraction: Float) {
+        val clamped = volumeFraction.coerceIn(0f, 1f)
+        val shouldApply = mutex.withLock {
+            if (kotlin.math.abs(clamped - currentVolumeFraction) < 0.005f) return@withLock false
+            currentVolumeFraction = clamped
+            currentConfig.isoLoudnessEnabled && resolveBypassReason() == BypassReason.NONE
+        }
+        if (shouldApply) {
+            mutex.withLock {
+                val targetPlan = PulsoCurveSampler.buildPlan(currentConfig, currentVolumeFraction = currentVolumeFraction)
+                currentPlan = targetPlan
+                reconcileActiveBackendsLocked(targetPlan.bandFrequenciesHz, startEnabled = true)
+                applyPlanToAllLocked(targetPlan)
+                publishStatusLocked()
+            }
+        }
     }
 
     override suspend fun setEngineMode(mode: EngineMode) {

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarHost
@@ -34,6 +35,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -117,8 +119,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val state by viewModel.uiState.collectAsState()
-            PulsoTheme(appUiFont = state.appUiFont, colorThemeMode = state.colorThemeMode) {
-                val spectrumBins by visualizerController.bins.collectAsState()
+            PulsoTheme(appUiFont = state.appUiFont, colorThemeMode = state.colorThemeMode, amoledPureBlack = state.amoledPureBlack) {
                 val lifecycleOwner = LocalLifecycleOwner.current
                 val backdrop = rememberLayerBackdrop { drawRect(PulsoBlack); drawContent() }
                 val navigationBackdrop = rememberLayerBackdrop { drawRect(PulsoBlack); drawContent() }
@@ -126,7 +127,24 @@ class MainActivity : ComponentActivity() {
                 var showSignalPath by remember { mutableStateOf(false) }
                 var activeDropdown by remember { mutableStateOf<GlassDropdownRequest?>(null) }
                 var headerHeightDp by remember { mutableStateOf(108.dp) }
+                var bottomNavHeightDp by remember { mutableStateOf(96.dp) }
                 val density = LocalDensity.current
+                val eqScrollState = rememberScrollState()
+                val profilesScrollState = rememberScrollState()
+                val settingsScrollState = rememberScrollState()
+                val appsListState = rememberLazyListState()
+                val headerThresholdPx = with(density) { 56.dp.toPx() }
+                val headerScrollProgress by remember(selectedTab, headerThresholdPx) {
+                    derivedStateOf {
+                        val px = when (selectedTab) {
+                            PulsoTab.EQ -> eqScrollState.value.toFloat()
+                            PulsoTab.PROFILES -> profilesScrollState.value.toFloat()
+                            PulsoTab.SETTINGS -> settingsScrollState.value.toFloat()
+                            PulsoTab.APPS -> if (appsListState.firstVisibleItemIndex > 0) headerThresholdPx else appsListState.firstVisibleItemScrollOffset.toFloat()
+                        }
+                        (px / headerThresholdPx).coerceIn(0f, 1f)
+                    }
+                }
                 val snackbarHostState = remember { SnackbarHostState() }
 
                 DisposableEffect(lifecycleOwner, state.visualizerEnabled, state.backdropViz.enabled, selectedTab) {
@@ -168,7 +186,7 @@ class MainActivity : ComponentActivity() {
                         Box(modifier = Modifier.fillMaxSize().layerBackdrop(navigationBackdrop)) {
                             Box(modifier = Modifier.fillMaxSize().layerBackdrop(backdrop)) {
                                 PulsoAmbientVisualizer(
-                                    spectrumBins = spectrumBins,
+                                    spectrumBinsFlow = visualizerController.bins,
                                     tuning = state.backdropViz,
                                     isActiveAudio = state.runtime.isServiceRunning && state.config.masterEnabled && !state.runtime.himigBypassActive
                                 )
@@ -189,43 +207,55 @@ class MainActivity : ComponentActivity() {
                                         onOpenBatterySettings = ::openBatterySettings,
                                         onToggleExcludedApp = viewModel::toggleExcludedApp,
                                         onAssignAppProfile = viewModel::saveCurrentForApp,
-                                        topContentPadding = headerHeightDp
+                                        topContentPadding = headerHeightDp,
+                                        bottomContentPadding = bottomNavHeightDp + 16.dp,
+                                        listState = appsListState
                                     )
                                 } else {
-                                    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = headerHeightDp + 10.dp, bottom = 120.dp)) {
+                                    val tabScroll = when (tab) {
+                                        PulsoTab.EQ -> eqScrollState
+                                        PulsoTab.PROFILES -> profilesScrollState
+                                        else -> settingsScrollState
+                                    }
+                                    Column(modifier = Modifier.fillMaxSize().verticalScroll(tabScroll).padding(start = 16.dp, end = 16.dp, top = headerHeightDp + 8.dp, bottom = bottomNavHeightDp + 16.dp)) {
                                         when (tab) {
                                             PulsoTab.EQ -> EqualizerScreen(
-                                                state = state, spectrumBins = spectrumBins,
-                                                onOpenSignalPath = { showSignalPath = true }, onOpenNotificationAccess = ::openNotificationAccessSettings,
+                                                state = state, spectrumBinsFlow = visualizerController.bins,
+                                                onOpenSignalPath = { showSignalPath = true }, onStartService = ::requestStartService,
+                                                onOpenNotificationAccess = ::openNotificationAccessSettings,
                                                 onOpenAccessibilitySettings = ::openAccessibilitySettings, onRequestProPcm = ::requestProPcmCapture,
                                                 onToggleAbSlot = viewModel::toggleAbSlot, onCopyAbSlot = viewModel::copyAbSlot,
+                                                onUndo = viewModel::undo, onRedo = viewModel::redo,
                                                 onEqEnabledChange = viewModel::setEqEnabled, onPeqModeChange = viewModel::setPeqMode,
                                                 onBandCountChange = viewModel::setBandCount, onChannelSplitChange = viewModel::setChannelSplitEnabled,
-                                                onEditingChannelChange = viewModel::setEditingRightChannel, onBandLevelChange = viewModel::setBandLevel,
+                                                onEditingChannelChange = viewModel::setEditingRightChannel,
+                                                onBandLevelPreview = viewModel::previewBandLevel, onBandLevelCommit = viewModel::setBandLevel,
                                                 onPresetSelect = viewModel::applyBuiltInPreset, onApplyProfile = viewModel::applyProfile,
                                                 onSaveCustomPreset = viewModel::saveCustomPreset, onDeleteCustomPreset = viewModel::deleteCustomPreset,
-                                                onUpdatePeqBand = viewModel::updatePeqBand,
-                                                onAddPeqBand = viewModel::addPeqBand, onRemovePeqBand = viewModel::removePeqBand,
-                                                onPreampChange = viewModel::setPreampDb, onLimiterChange = viewModel::setLimiterEnabled,
-                                                onLimiterThresholdChange = viewModel::setLimiterThresholdDb, onLimiterRatioChange = viewModel::setLimiterRatio,
+                                                onUpdatePeqBand = viewModel::updatePeqBand, onPreviewPeqBand = viewModel::previewPeqBand, onCommitPeqBand = viewModel::commitPeqBand, onAddPeqBand = viewModel::addPeqBand, onRemovePeqBand = viewModel::removePeqBand,
+                                                onPreampChange = viewModel::setPreampDb, onToggleAutoHeadroom = viewModel::toggleAutoHeadroom, onBakeAutoHeadroom = viewModel::bakeAutoHeadroomToPreamp,
+                                                onLimiterChange = viewModel::setLimiterEnabled, onLimiterThresholdChange = viewModel::setLimiterThresholdDb, onLimiterRatioChange = viewModel::setLimiterRatio,
                                                 onBalanceChange = viewModel::setBalance, onPipelineModeChange = viewModel::setPipelineMode,
-                                                onMbcUpdate = viewModel::updateMbc, onToneUpdate = viewModel::updateTone,
-                                                onSpatialUpdate = viewModel::updateSpatial, onReverbPresetSelect = viewModel::applyReverbPreset
+                                                onMbcUpdate = viewModel::updateMbc, onApplyMbcPreset = viewModel::applyMbcPreset,
+                                                onIsoLoudnessEnabledChange = viewModel::setIsoLoudnessEnabled, onIsoLoudnessRefChange = viewModel::setIsoLoudnessRefPercent, onIsoLoudnessStrengthChange = viewModel::setIsoLoudnessStrengthPercent,
+                                                onToneUpdate = viewModel::updateTone, onSpatialUpdate = viewModel::updateSpatial, onReverbPresetSelect = viewModel::applyReverbPreset
                                             )
                                             PulsoTab.PROFILES -> ProfilesScreen(
                                                 state = state, onSaveToDevice = viewModel::saveCurrentToActiveDevice,
-                                                onApplyProfile = viewModel::applyProfile, onApplyAutoEqEntry = viewModel::applyAutoEqEntry,
+                                                onApplyProfile = viewModel::applyProfile, onPresetSelect = viewModel::applyBuiltInPreset,
+                                                onApplyAutoEqEntry = viewModel::applyAutoEqEntry,
                                                 onApplyOnlineAutoEqEntry = viewModel::applyOnlineAutoEqEntry,
                                                 onDeleteDeviceProfile = viewModel::deleteDeviceProfile, onDeleteAppProfile = viewModel::deleteAppProfile,
                                                 onImportAutoEq = { importAutoEqLauncher.launch(arrayOf("text/plain", "*/*")) },
                                                 onImportJson = { importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                                                onExportJson = { exportJsonLauncher.launch("pulso_eq_profiles.json") }
+                                                onExportJson = { exportJsonLauncher.launch("pulso_eq_backup_v2.json") }
                                             )
                                             PulsoTab.SETTINGS -> SettingsScreen(
                                                 state = state,
                                                 onToggleService = { on -> if (on) requestStartService() else stopPulsoService() },
                                                 onSelectNativeEngine = ::switchToNativeEngine, onRequestProPcmEngine = ::requestProPcmCapture,
                                                 onPeqResolutionChange = viewModel::setPeqResolutionBands,
+                                                onPcmBufferSizeChange = viewModel::setPcmBufferSizeMs,
                                                 onAutoSwitchDeviceChange = viewModel::setAutoSwitchDeviceProfile,
                                                 onAutoSwitchAppChange = viewModel::setAutoSwitchAppProfile,
                                                 onVisualizerEnabledChange = ::toggleVisualizerPermission,
@@ -234,6 +264,7 @@ class MainActivity : ComponentActivity() {
                                                 onGlassTuningChange = viewModel::updateGlassTuning,
                                                 onHeaderStyleChange = viewModel::setHeaderStyle,
                                                 onSeamlessBordersChange = viewModel::setSeamlessBorders,
+                                                onAmoledPureBlackChange = viewModel::setAmoledPureBlack,
                                                 onAppUiFontChange = viewModel::setAppUiFont,
                                                 onColorThemeChange = viewModel::setColorThemeMode,
                                                 onBackdropVizChange = viewModel::updateBackdropViz,
@@ -255,17 +286,25 @@ class MainActivity : ComponentActivity() {
                             runtime = state.runtime,
                             masterEnabled = state.config.masterEnabled,
                             navigationBackdrop = navigationBackdrop,
+                            scrollProgress = headerScrollProgress,
                             onOpenSignalPath = { showSignalPath = true },
                             onToggleMaster = { viewModel.toggleMasterEnabled() },
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
-                                .onSizeChanged { size ->
-                                    headerHeightDp = with(density) { size.height.toDp() }
-                                }
+                                .onSizeChanged { size -> headerHeightDp = with(density) { size.height.toDp() } }
                         )
 
-                        SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 86.dp, start = 20.dp, end = 20.dp))
-                        PulsoBottomNav(selectedTab, navigationBackdrop, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp).fillMaxWidth()) { selectedTab = it }
+                        SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomNavHeightDp + 10.dp, start = 20.dp, end = 20.dp))
+                        PulsoBottomNav(
+                            selectedTab = selectedTab,
+                            backdrop = navigationBackdrop,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .onSizeChanged { size -> bottomNavHeightDp = with(density) { size.height.toDp() } }
+                                .navigationBarsPadding()
+                                .padding(horizontal = 20.dp, vertical = 14.dp)
+                                .fillMaxWidth()
+                        ) { selectedTab = it }
                         if (showSignalPath) GlobalSignalPathSheet(state.runtime, state.config) { showSignalPath = false }
                         activeDropdown?.let { req -> LiquidGlassDropdownOverlay(req, navigationBackdrop) { activeDropdown = null } }
                     }
@@ -285,28 +324,16 @@ class MainActivity : ComponentActivity() {
     private fun startPulsoService() = ContextCompat.startForegroundService(this, Intent(this, PulsoDspService::class.java).apply { action = PulsoDspService.ACTION_START })
     private fun stopPulsoService() { startService(Intent(this, PulsoDspService::class.java).apply { action = PulsoDspService.ACTION_STOP }) }
     private fun switchToNativeEngine() { startService(Intent(this, PulsoDspService::class.java).apply { action = PulsoDspService.ACTION_SWITCH_TO_NATIVE }) }
-
     private fun requestProPcmCapture() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            viewModel.postMessage("Pro PCM requires Android 10 or higher.")
-            return
-        }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            proPcmAudioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        } else {
-            launchMediaProjectionConsent()
-        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) { viewModel.postMessage("Pro PCM requires Android 10 or higher."); return }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) proPcmAudioPermLauncher.launch(Manifest.permission.RECORD_AUDIO) else launchMediaProjectionConsent()
     }
-
     private fun launchMediaProjectionConsent() {
         val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager ?: return
         mediaProjectionLauncher.launch(mgr.createScreenCaptureIntent())
     }
-
     private fun toggleVisualizerPermission(enabled: Boolean) {
-        if (enabled && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        } else viewModel.setVisualizerEnabled(enabled)
+        if (enabled && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO) else viewModel.setVisualizerEnabled(enabled)
     }
 
     private fun openNotificationAccessSettings() = runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }

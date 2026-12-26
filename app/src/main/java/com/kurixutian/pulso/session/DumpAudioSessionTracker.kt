@@ -100,7 +100,8 @@ class DumpAudioSessionTracker(
 
     companion object {
         const val POLL_INTERVAL_MS = 2_500L
-        const val ADB_GRANT_COMMAND =
-            "adb shell pm grant com.kurixutian.pulso.debug android.permission.DUMP"
+
+        fun adbGrantCommandFor(packageName: String): String =
+            "adb shell pm grant $packageName android.permission.DUMP"
     }
 }

@@ -71,6 +71,16 @@ internal object PulsoNotificationHelper {
         )
         val toggleLabel = if (snapshot.activeConfig.masterEnabled) "Pause" else "Resume"
 
+        val stopIntent = Intent(context, PulsoDspService::class.java).apply {
+            action = PulsoDspService.ACTION_STOP
+        }
+        val stopPendingIntent = PendingIntent.getService(
+            context,
+            2,
+            stopIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_pulso_eq)
             .setContentTitle(title)
@@ -81,6 +91,7 @@ internal object PulsoNotificationHelper {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(contentPendingIntent)
             .addAction(0, toggleLabel, togglePendingIntent)
+            .addAction(0, "Stop", stopPendingIntent)
             .build()
     }
 

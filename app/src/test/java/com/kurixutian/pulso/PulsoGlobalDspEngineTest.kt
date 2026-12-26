@@ -191,7 +191,7 @@ class PulsoGlobalDspEngineTest {
         assertEquals(0f, firstApplyBeforeEnable.maxAbsGain, 0.001f)
         val afterEnableApplies = events.subList(enableIdx + 1, events.size).filterIsInstance<Event.Apply>()
         assertTrue(afterEnableApplies.isNotEmpty())
-        assertEquals(5.5f, afterEnableApplies.last().maxAbsGain, 0.05f)
+        assertEquals(4.5f, afterEnableApplies.last().maxAbsGain, 0.05f)
         assertTrue(engine.status.value.isEffectivelyActive)
     }
 

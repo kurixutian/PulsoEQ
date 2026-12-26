@@ -5,6 +5,7 @@ import com.kurixutian.pulso.engine.AudioEngineKind
 import com.kurixutian.pulso.engine.dsp.DspEngineStatus
 import com.kurixutian.pulso.engine.dsp.HalCapabilities
 import com.kurixutian.pulso.engine.math.PulsoDspConfig
+import com.kurixutian.pulso.engine.pcm.HalBufferInfo
 
 enum class OutputRouteType(val label: String, val priority: Int) {
     SPEAKER("Speaker", 0),
@@ -39,6 +40,10 @@ data class PulsoRuntimeSnapshot(
     val activeConfig: PulsoDspConfig = PulsoDspConfig(),
     val activeEngineKind: AudioEngineKind = AudioEngineKind.NATIVE_DP,
     val halCapabilities: HalCapabilities = HalCapabilities(),
+    val halBufferInfo: HalBufferInfo = HalBufferInfo(),
+    val pcmBufferSizeMs: Int = 0,
+    val currentVolumeFraction: Float = 1f,
+    val activeAutoHeadroomDb: Float = 0f,
     val proPcmReady: Boolean = false,
     val captureWarning: String? = null,
     val dumpPermissionGranted: Boolean = false,

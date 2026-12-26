@@ -31,10 +31,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,26 +104,8 @@ fun PulsoSwitch(
             ),
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .width(44.dp)
-                .height(24.dp)
-                .clip(CircleShape)
-                .background(trackColor)
-                .liquidGlassBorder(0.5.dp, Color.White.copy(alpha = if (checked) 0.30f else 0.14f), CircleShape),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            Box(
-                modifier = Modifier
-                    .offset {
-                        val x = with(density) { (3.dp + 20.dp * thumbProgress.coerceIn(0f, 1f)).roundToPx() }
-                        IntOffset(x, 0)
-                    }
-                    .size(18.dp)
-                    .shadow(if (checked) 3.dp else 1.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(thumbColor)
-            )
+        Box(modifier = Modifier.width(44.dp).height(24.dp).clip(CircleShape).background(trackColor).liquidGlassBorder(0.5.dp, Color.White.copy(alpha = if (checked) 0.30f else 0.14f), CircleShape), contentAlignment = Alignment.CenterStart) {
+            Box(modifier = Modifier.offset { IntOffset(with(density) { (3.dp + 20.dp * thumbProgress.coerceIn(0f, 1f)).roundToPx() }, 0) }.size(18.dp).shadow(if (checked) 3.dp else 1.dp, CircleShape).clip(CircleShape).background(thumbColor))
         }
     }
 }
@@ -137,14 +121,24 @@ fun PulsoSlider(
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    accentColor: Color = MaterialTheme.colorScheme.primary
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    onValueChangeFinished: (() -> Unit)? = null
 ) {
     val density = LocalDensity.current
     var isDragging by remember { mutableStateOf(false) }
     var barWidthPx by remember { mutableFloatStateOf(0f) }
+    var draftValue by remember { mutableFloatStateOf(value.coerceIn(valueRange.start, valueRange.endInclusive)) }
+
+    LaunchedEffect(value, valueRange) {
+        if (!isDragging) draftValue = value.coerceIn(valueRange.start, valueRange.endInclusive)
+    }
+
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val latestOnFinished by rememberUpdatedState(onValueChangeFinished)
+    val latestRange by rememberUpdatedState(valueRange)
 
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
-    val rawFraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    val rawFraction = ((draftValue - valueRange.start) / span).coerceIn(0f, 1f)
     val fraction by animateFloatAsState(
         targetValue = rawFraction,
         animationSpec = if (isDragging) snap() else spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow),
@@ -163,8 +157,14 @@ fun PulsoSlider(
 
     fun dispatch(x: Float) {
         if (!enabled || barWidthPx <= 0f) return
+        val r = latestRange
+        val s = (r.endInclusive - r.start).coerceAtLeast(0.0001f)
         val f = (x / barWidthPx).coerceIn(0f, 1f)
-        onValueChange(valueRange.start + f * span)
+        val next = (r.start + f * s).coerceIn(r.start, r.endInclusive)
+        if (abs(next - draftValue) > 0.0001f) {
+            draftValue = next
+            latestOnValueChange(next)
+        }
     }
 
     Box(
@@ -173,14 +173,21 @@ fun PulsoSlider(
             .heightIn(min = 38.dp)
             .alpha(if (enabled) 1f else 0.42f)
             .semantics {
-                progressBarRangeInfo = ProgressBarRangeInfo(value, valueRange)
-                if (enabled) setProgress { target -> onValueChange(target.coerceIn(valueRange.start, valueRange.endInclusive)); true }
+                progressBarRangeInfo = ProgressBarRangeInfo(draftValue, valueRange)
+                if (enabled) setProgress { target ->
+                    val clamped = target.coerceIn(valueRange.start, valueRange.endInclusive)
+                    draftValue = clamped
+                    latestOnValueChange(clamped)
+                    latestOnFinished?.invoke()
+                    true
+                }
             }
             .onGloballyPositioned { barWidthPx = it.size.width.toFloat() }
-            .pointerInput(valueRange, enabled) {
+            .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    val downTimeMs = System.currentTimeMillis()
                     val slop = viewConfiguration.touchSlop
                     var dragging = false
                     var dx = 0f; var dy = 0f; var last = down
@@ -188,7 +195,12 @@ fun PulsoSlider(
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) {
-                            if (!dragging && !change.isConsumed && abs(dx) < slop && abs(dy) < slop) dispatch(change.position.x)
+                            val totalMoved = (change.position - down.position).getDistance()
+                            val elapsed = System.currentTimeMillis() - downTimeMs
+                            if (!dragging && !change.isConsumed && totalMoved < slop && elapsed < 220L) {
+                                dispatch(change.position.x)
+                                latestOnFinished?.invoke()
+                            }
                             break
                         }
                         if (change.isConsumed) break
@@ -196,43 +208,28 @@ fun PulsoSlider(
                         last = change
                         if (!dragging) {
                             dx += d.x; dy += d.y
-                            if (abs(dy) > slop && abs(dy) > abs(dx)) break
-                            if (abs(dx) > slop) {
+                            // Yield immediately to vertical scroll so accidental swipes never change slider values.
+                            if (abs(dy) > slop && abs(dy) >= abs(dx)) break
+                            if (abs(dx) > slop && abs(dx) > abs(dy) * 1.5f) {
                                 dragging = true; isDragging = true; change.consume(); dispatch(change.position.x)
                             }
                         } else {
                             change.consume(); dispatch(change.position.x)
                         }
                     }
-                    if (dragging) isDragging = false
+                    if (dragging) {
+                        isDragging = false
+                        latestOnFinished?.invoke()
+                    }
                 }
             },
         contentAlignment = Alignment.CenterStart
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(trackHeight)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.14f))
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(fraction = fraction.coerceIn(0.004f, 1f))
-                .height(trackHeight)
-                .clip(CircleShape)
-                .background(accentColor.copy(alpha = 0.90f))
-        )
+        Box(modifier = Modifier.fillMaxWidth().height(trackHeight).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)))
+        Box(modifier = Modifier.fillMaxWidth(fraction = fraction.coerceIn(0.004f, 1f)).height(trackHeight).clip(CircleShape).background(accentColor.copy(alpha = 0.90f)))
         val thumbPx = with(density) { thumbSize.toPx() }
         val offsetX = ((barWidthPx - thumbPx).coerceAtLeast(0f) * fraction).roundToInt()
-        Box(
-            modifier = Modifier
-                .offset { IntOffset(offsetX, 0) }
-                .size(thumbSize)
-                .shadow(3.dp, CircleShape)
-                .clip(CircleShape)
-                .background(Color.White)
-        )
+        Box(modifier = Modifier.offset { IntOffset(offsetX, 0) }.size(thumbSize).shadow(3.dp, CircleShape).clip(CircleShape).background(Color.White))
     }
 }
 

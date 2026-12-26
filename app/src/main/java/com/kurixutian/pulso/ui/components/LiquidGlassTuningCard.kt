@@ -48,6 +48,7 @@ fun LiquidGlassTuningCard(
     tuning: LiquidGlassTuning,
     headerStyle: HeaderStyle,
     seamlessBorders: Boolean,
+    amoledPureBlack: Boolean,
     appUiFont: AppUiFont,
     colorThemeMode: ColorThemeMode,
     backdropViz: BackdropVisualizerTuning,
@@ -55,6 +56,7 @@ fun LiquidGlassTuningCard(
     onTuningChange: (LiquidGlassTuning) -> Unit,
     onHeaderStyleChange: (HeaderStyle) -> Unit,
     onSeamlessBordersChange: (Boolean) -> Unit,
+    onAmoledPureBlackChange: (Boolean) -> Unit,
     onAppUiFontChange: (AppUiFont) -> Unit,
     onColorThemeChange: (ColorThemeMode) -> Unit,
     onBackdropVizChange: (BackdropVisualizerTuning) -> Unit,
@@ -80,7 +82,7 @@ fun LiquidGlassTuningCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .liquidGlassSurface(shape = RoundedCornerShape(24.dp))
+            .pulsoContentCard(shape = RoundedCornerShape(24.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -158,6 +160,16 @@ fun LiquidGlassTuningCard(
             onSurface = onSurface,
             subtle = subtle,
             onCheckedChange = onSeamlessBordersChange
+        )
+        HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+
+        ToggleRow(
+            title = "Pure Black AMOLED (No Blur)",
+            subtitle = "True #000000 cards with zero chrome blur",
+            checked = amoledPureBlack,
+            onSurface = onSurface,
+            subtle = subtle,
+            onCheckedChange = onAmoledPureBlackChange
         )
 
         HorizontalDivider(color = Color.White.copy(alpha = 0.06f))

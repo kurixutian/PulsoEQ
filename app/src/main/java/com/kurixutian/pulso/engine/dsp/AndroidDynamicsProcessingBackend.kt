@@ -18,6 +18,7 @@ class AndroidDynamicsProcessingBackend(
     override val bandCount: Int = bandFrequenciesHz.size.coerceAtLeast(1)
 
     private val cutoffsHz: List<Float> = GainRampInterpolator.computeBandCutoffsHz(bandFrequenciesHz)
+    private val diffTracker = DspBackendDiffTracker(bandCount)
     private val dp: DynamicsProcessing
     private var enabledState: Boolean = false
 
@@ -56,51 +57,68 @@ class AndroidDynamicsProcessingBackend(
     }
 
     override fun applyPlan(plan: SampledDspPlan) {
-        runSafely("applyPlan") {
-            val count = minOf(bandCount, plan.preEqGainsDb.size, plan.postEqGainsDb.size)
+        val clampEq: (Float) -> Float = { it.coerceIn(MIN_EQ_GAIN_DB, MAX_EQ_GAIN_DB) }
+        val clampIn: (Float) -> Float = { it.coerceIn(MIN_INPUT_GAIN_DB, MAX_INPUT_GAIN_DB) }
+        val clampThresh: (Float) -> Float = { it.coerceIn(MIN_LIMITER_THRESHOLD_DB, MAX_LIMITER_THRESHOLD_DB) }
+        val clampRatio: (Float) -> Float = { it.coerceIn(MIN_LIMITER_RATIO, MAX_LIMITER_RATIO) }
+
+        val diff = diffTracker.computeDiff(plan, clampEq, clampIn, clampThresh, clampRatio)
+        val ok = runSafely("applyPlan") {
             if (plan.channelSplitEnabled) {
-                for (i in 0 until count) {
+                for (i in diff.changedLeftIndices) {
                     val cutoff = cutoffsHz.getOrElse(i) { MAX_CUTOFF_HZ }
-                    val lPre = plan.preEqGainsDb[i].coerceIn(MIN_EQ_GAIN_DB, MAX_EQ_GAIN_DB)
-                    val lPost = plan.postEqGainsDb[i].coerceIn(MIN_EQ_GAIN_DB, MAX_EQ_GAIN_DB)
-                    val rPre = plan.rightPreEqGainsDb.getOrElse(i) { lPre }.coerceIn(MIN_EQ_GAIN_DB, MAX_EQ_GAIN_DB)
-                    val rPost = plan.rightPostEqGainsDb.getOrElse(i) { lPost }.coerceIn(MIN_EQ_GAIN_DB, MAX_EQ_GAIN_DB)
-                    dp.setPreEqBandByChannelIndex(0, i, DynamicsProcessing.EqBand(true, cutoff, lPre))
-                    dp.setPostEqBandByChannelIndex(0, i, DynamicsProcessing.EqBand(true, cutoff, lPost))
+                    dp.setPreEqBandByChannelIndex(0, i, DynamicsProcessing.EqBand(true, cutoff, clampEq(plan.preEqGainsDb[i])))
+                    dp.setPostEqBandByChannelIndex(0, i, DynamicsProcessing.EqBand(true, cutoff, clampEq(plan.postEqGainsDb[i])))
+                }
+                for (i in diff.changedRightIndices) {
+                    val cutoff = cutoffsHz.getOrElse(i) { MAX_CUTOFF_HZ }
+                    val lPre = clampEq(plan.preEqGainsDb[i])
+                    val lPost = clampEq(plan.postEqGainsDb[i])
+                    val rPre = clampEq(plan.rightPreEqGainsDb.getOrElse(i) { lPre })
+                    val rPost = clampEq(plan.rightPostEqGainsDb.getOrElse(i) { lPost })
                     dp.setPreEqBandByChannelIndex(1, i, DynamicsProcessing.EqBand(true, cutoff, rPre))
                     dp.setPostEqBandByChannelIndex(1, i, DynamicsProcessing.EqBand(true, cutoff, rPost))
                 }
             } else {
-                for (i in 0 until count) {
+                for (i in diff.changedLinkedIndices) {
                     val cutoff = cutoffsHz.getOrElse(i) { MAX_CUTOFF_HZ }
-                    val preGain = plan.preEqGainsDb[i].coerceIn(MIN_EQ_GAIN_DB, MAX_EQ_GAIN_DB)
-                    val postGain = plan.postEqGainsDb[i].coerceIn(MIN_EQ_GAIN_DB, MAX_EQ_GAIN_DB)
-                    dp.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, cutoff, preGain))
-                    dp.setPostEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, cutoff, postGain))
+                    dp.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, cutoff, clampEq(plan.preEqGainsDb[i])))
+                    dp.setPostEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, cutoff, clampEq(plan.postEqGainsDb[i])))
                 }
             }
 
-            // Android SDK spelling uses lowercase 'b' in setInputGainbyChannel.
-            dp.setInputGainbyChannel(0, plan.leftInputGainDb.coerceIn(MIN_INPUT_GAIN_DB, MAX_INPUT_GAIN_DB))
-            dp.setInputGainbyChannel(1, plan.rightInputGainDb.coerceIn(MIN_INPUT_GAIN_DB, MAX_INPUT_GAIN_DB))
-
-            val normalizedMbc = plan.mbc.normalized()
-            for (i in 0 until MBC_BAND_COUNT) {
-                val band = normalizedMbc.bands[i]
-                dp.setMbcBandAllChannelsTo(i, toMbcBand(enabled = normalizedMbc.enabled && band.enabled, band = band))
+            if (diff.updateInputGain) {
+                // Android SDK spelling uses lowercase 'b' in setInputGainbyChannel.
+                dp.setInputGainbyChannel(0, clampIn(plan.leftInputGainDb))
+                dp.setInputGainbyChannel(1, clampIn(plan.rightInputGainDb))
             }
 
-            val limiter = DynamicsProcessing.Limiter(
-                true,
-                plan.limiterEnabled,
-                LIMITER_LINK_GROUP,
-                LIMITER_ATTACK_MS,
-                LIMITER_RELEASE_MS,
-                plan.limiterRatio.coerceIn(MIN_LIMITER_RATIO, MAX_LIMITER_RATIO),
-                plan.limiterThresholdDb.coerceIn(MIN_LIMITER_THRESHOLD_DB, MAX_LIMITER_THRESHOLD_DB),
-                LIMITER_POST_GAIN_DB
-            )
-            dp.setLimiterAllChannelsTo(limiter)
+            if (diff.updateMbc) {
+                val normalizedMbc = plan.mbc.normalized()
+                for (i in 0 until MBC_BAND_COUNT) {
+                    val band = normalizedMbc.bands[i]
+                    dp.setMbcBandAllChannelsTo(i, toMbcBand(enabled = normalizedMbc.enabled && band.enabled, band = band))
+                }
+            }
+
+            if (diff.updateLimiter) {
+                val limiter = DynamicsProcessing.Limiter(
+                    true,
+                    plan.limiterEnabled,
+                    LIMITER_LINK_GROUP,
+                    LIMITER_ATTACK_MS,
+                    LIMITER_RELEASE_MS,
+                    clampRatio(plan.limiterRatio),
+                    clampThresh(plan.limiterThresholdDb),
+                    LIMITER_POST_GAIN_DB
+                )
+                dp.setLimiterAllChannelsTo(limiter)
+            }
+        }
+        if (ok) {
+            diffTracker.commit(plan, clampEq, clampIn, clampThresh, clampRatio)
+        } else {
+            diffTracker.reset()
         }
     }
 
@@ -129,6 +147,7 @@ class AndroidDynamicsProcessingBackend(
     override fun isEnabled(): Boolean = enabledState
 
     override fun release() {
+        diffTracker.reset()
         runSafely("release") {
             dp.enabled = false
             enabledState = false
@@ -136,17 +155,20 @@ class AndroidDynamicsProcessingBackend(
         }
     }
 
-    private inline fun runSafely(op: String, block: () -> Unit) {
+    private inline fun runSafely(op: String, block: () -> Unit): Boolean =
         try {
             block()
+            true
         } catch (e: IllegalStateException) {
             lastError = "$op: ${e.message ?: "IllegalStateException"}"
+            false
         } catch (e: UnsupportedOperationException) {
             lastError = "$op: ${e.message ?: "UnsupportedOperationException"}"
+            false
         } catch (e: RuntimeException) {
             lastError = "$op: ${e.message ?: "RuntimeException"}"
+            false
         }
-    }
 
     companion object {
         private const val PRIORITY = 0

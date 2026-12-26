@@ -20,6 +20,7 @@ interface PulsoAudioEngine {
     val kind: AudioEngineKind
     val status: StateFlow<DspEngineStatus>
     suspend fun updateConfig(config: PulsoDspConfig)
+    suspend fun updateVolumeFraction(volumeFraction: Float) {}
     suspend fun setExternalBypass(reason: BypassReason)
     suspend fun setEngineMode(mode: EngineMode)
     suspend fun onSessionOpened(sessionId: Int, packageName: String)

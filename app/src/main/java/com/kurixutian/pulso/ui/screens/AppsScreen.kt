@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -28,12 +30,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kurixutian.pulso.BuildConfig
 import com.kurixutian.pulso.data.EngineMode
 import com.kurixutian.pulso.data.HIMIG_EXCLUDED_PACKAGES
 import com.kurixutian.pulso.data.ProfileResolutionPolicy
@@ -44,7 +48,7 @@ import com.kurixutian.pulso.ui.components.PulsoPillButton
 import com.kurixutian.pulso.ui.components.PulsoSearchBar
 import com.kurixutian.pulso.ui.components.PulsoSwitch
 import com.kurixutian.pulso.ui.components.ReliabilityStatusCard
-import com.kurixutian.pulso.ui.components.liquidGlassSurface
+import com.kurixutian.pulso.ui.components.pulsoContentCard
 import com.kurixutian.pulso.ui.theme.EditorialMicroLabel
 import com.kurixutian.pulso.ui.theme.PulsoAccentGreen
 import com.kurixutian.pulso.ui.theme.PulsoWarningDark
@@ -60,12 +64,16 @@ fun AppsScreen(
     onToggleExcludedApp: (String) -> Unit,
     onAssignAppProfile: (packageName: String, label: String) -> Unit,
     topContentPadding: Dp = 108.dp,
+    bottomContentPadding: Dp = 120.dp,
+    listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val primary = MaterialTheme.colorScheme.primary
     val subtle = MaterialTheme.colorScheme.onSurfaceVariant
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
+    val adbCommand = remember(context.packageName) { DumpAudioSessionTracker.adbGrantCommandFor(context.packageName) }
     var search by remember { mutableStateOf("") }
 
     val filtered = remember(state.installedApps, search) {
@@ -75,13 +83,14 @@ fun AppsScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topContentPadding + 8.dp, bottom = 120.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topContentPadding + 8.dp, bottom = bottomContentPadding),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "engine_mode") {
             Column(
-                modifier = Modifier.fillMaxWidth().liquidGlassSurface(shape = RoundedCornerShape(24.dp)).padding(16.dp),
+                modifier = Modifier.fillMaxWidth().pulsoContentCard(shape = RoundedCornerShape(24.dp)).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("ENGINE MODE", style = EditorialMicroLabel, color = primary)
@@ -106,7 +115,7 @@ fun AppsScreen(
         item(key = "dump_tracking") {
             val granted = state.runtime.dumpPermissionGranted
             Column(
-                modifier = Modifier.fillMaxWidth().liquidGlassSurface(shape = RoundedCornerShape(24.dp)).padding(16.dp),
+                modifier = Modifier.fillMaxWidth().pulsoContentCard(shape = RoundedCornerShape(24.dp)).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -121,8 +130,8 @@ fun AppsScreen(
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.045f)).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(DumpAudioSessionTracker.ADB_GRANT_COMMAND, style = TabularTelemetry.copy(fontSize = 10.sp), color = Color.White.copy(alpha = 0.80f), modifier = Modifier.weight(1f))
-                        IconButton(onClick = { clipboard.setText(AnnotatedString(DumpAudioSessionTracker.ADB_GRANT_COMMAND)) }, modifier = Modifier.size(48.dp)) {
+                        Text(adbCommand, style = TabularTelemetry.copy(fontSize = 10.sp), color = Color.White.copy(alpha = 0.80f), modifier = Modifier.weight(1f))
+                        IconButton(onClick = { clipboard.setText(AnnotatedString(adbCommand)) }, modifier = Modifier.size(48.dp)) {
                             Icon(PulsoIcons.Copy, contentDescription = "Copy ADB command", tint = primary, modifier = Modifier.size(17.dp))
                         }
                     }
@@ -133,7 +142,7 @@ fun AppsScreen(
         item(key = "himig_guard") {
             val guardColor = if (!state.runtime.notificationAccessGranted || state.runtime.himigBypassActive) PulsoWarningDark else PulsoAccentGreen
             Column(
-                modifier = Modifier.fillMaxWidth().liquidGlassSurface(shape = RoundedCornerShape(24.dp)).padding(16.dp),
+                modifier = Modifier.fillMaxWidth().pulsoContentCard(shape = RoundedCornerShape(24.dp)).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -162,14 +171,18 @@ fun AppsScreen(
         item(key = "exclusions_header") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("APP EXCLUSIONS & PROFILES", style = EditorialMicroLabel, color = primary, modifier = Modifier.padding(horizontal = 4.dp))
-                HIMIG_EXCLUDED_PACKAGES.sorted().forEach { pkg ->
+                val shownProtected = remember {
+                    if (BuildConfig.DEBUG) HIMIG_EXCLUDED_PACKAGES.sorted()
+                    else HIMIG_EXCLUDED_PACKAGES.filter { !it.endsWith(".debug") }.sorted()
+                }
+                shownProtected.forEach { pkg ->
                     Row(
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PulsoWarningDark.copy(alpha = 0.10f)).padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Himig (Locked)", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = PulsoWarningDark)
+                            Text("Himig (Protected)", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = PulsoWarningDark)
                             Text(pkg, style = TabularTelemetry.copy(fontSize = 10.5.sp), color = subtle)
                         }
                         Icon(PulsoIcons.Lock, contentDescription = "Permanently excluded", tint = PulsoWarningDark, modifier = Modifier.size(17.dp))

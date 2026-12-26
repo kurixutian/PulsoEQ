@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.sp
 import com.kurixutian.pulso.engine.math.ToneConfig
 import com.kurixutian.pulso.ui.components.DspSliderRow
 import com.kurixutian.pulso.ui.components.PulsoSwitch
-import com.kurixutian.pulso.ui.components.liquidGlassSurface
+import com.kurixutian.pulso.ui.components.pulsoContentCard
 import kotlin.math.roundToInt
 
 @Composable
@@ -32,7 +32,7 @@ internal fun ToneShapingCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .liquidGlassSurface(shape = RoundedCornerShape(24.dp))
+            .pulsoContentCard(shape = RoundedCornerShape(24.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
